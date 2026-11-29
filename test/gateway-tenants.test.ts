@@ -205,6 +205,8 @@ const SAMPLE_INPUTS: Record<string, GatewayJsonObject> = {
   list_my_shifts: { from: '2026-11-01', to: '2026-11-30' },
   list_my_absence_requests: { statuses: ['Submitted'] },
   request_my_absence: { from: '2026-11-23', to: '2026-11-24', absenceType: 'Vacation' },
+  create_employee: { firstName: 'Ada', lastName: 'Jensen', departments: [1] },
+  update_employee: { employeeId: 21, jobTitle: 'Bartender' },
 };
 
 /** The person the self-service tools act for in the catalog test: employee 21 has this work e-mail. */
@@ -227,6 +229,8 @@ async function catalogFetch(input: string | URL | Request, init?: RequestInit): 
   if (method === 'GET' && path === '/absence/v1.0/accounts' && url.searchParams.get('employeeId') === '21') {
     return Response.json({ data: [{ id: 61, employeeId: 21 }], paging: { offset: 0, limit: 50, total: 1 } });
   }
+  if (method === 'POST' && path === '/hr/v1.0/employees') return Response.json({ data: { id: 22 } });
+  if (method === 'PUT' && /^\/hr\/v1\.0\/employees\/\d+$/.test(path)) return new Response(null, { status: 204 });
   if (method === 'POST' && path.endsWith('/shifts')) return Response.json({ data: SHIFT_CREATED });
   if (method === 'POST' && path.endsWith('/absencerequests')) return Response.json({ id: 41, status: 'Submitted' });
   if (method === 'POST' && path.endsWith('/timesheets/approve/simple')) approvedOnce.add('33');

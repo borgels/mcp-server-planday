@@ -18,7 +18,9 @@ import {
   ABSENCE_TYPES,
   approveAbsenceRequest,
   approvePunchClock,
+  createEmployee,
   deleteDraftShift,
+  updateEmployee,
   listAbsenceAccounts,
   listAbsenceRequests,
   listMyAbsenceRequests,
@@ -88,7 +90,7 @@ export type PlandayChangeAction =
   | 'request';
 
 /** The kind of record a write tool touches. */
-export type PlandayChangeRecord = 'shift' | 'punch_clock' | 'absence';
+export type PlandayChangeRecord = 'shift' | 'punch_clock' | 'absence' | 'employee';
 
 /**
  * The type a logged value must have; anything else is left out of the values.
@@ -216,6 +218,40 @@ function period(input: Record<string, unknown>): string | undefined {
   // Both dates count: 2026-11-01 to 2026-11-01 is one day.
   return days + 1 > MAX_PERIOD_DAYS ? `Ask for at most ${MAX_PERIOD_DAYS} days at a time.` : undefined;
 }
+
+// The work fields of an employee that create_employee and update_employee take. Nothing else can be given: the
+// schemas are strict, and the handlers build the body from a fixed list (EMPLOYEE_WRITE_FIELDS).
+const personName = (what: string) => z.string().trim().min(1).max(100).describe(what);
+const workEmail = z
+  .string()
+  .trim()
+  .max(254)
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'must be an e-mail address')
+  .describe('Work e-mail; Planday uses it as the username.');
+const cellPhone = z
+  .string()
+  .trim()
+  .regex(/^\d[\d ]{3,19}$/, 'digits and spaces, without the country prefix')
+  .describe('Mobile number, without the country prefix.');
+const countryCode = z
+  .string()
+  .trim()
+  .regex(/^[A-Z]{2}$/, 'two capital letters, e.g. DK')
+  .describe("The mobile number's country as two capital letters (ISO 3166 alpha-2, e.g. DK).");
+const jobTitle = z.string().trim().min(1).max(200).describe('Job title.');
+const departmentList = z.array(recordId('A department id.')).min(1).max(50);
+const groupList = z.array(recordId('An employee group id.')).max(50);
+
+function employeeFields(input: Record<string, unknown>): string | undefined {
+  if (input.cellPhoneCountryCode !== undefined && input.cellPhone === undefined) return 'Give cellPhone with cellPhoneCountryCode.';
+  if (isRecordId(input.primaryDepartmentId) && Array.isArray(input.departments) && !input.departments.includes(input.primaryDepartmentId)) {
+    return 'primaryDepartmentId must be one of departments.';
+  }
+  return undefined;
+}
+
+const EMPLOYEE_NEVER =
+  'Never sent: CPR number, bank account, birth date, salary or wage fields, home address, security groups, user rights or admin access, and passwords.';
 
 const WRITE_NOTE = 'Off unless writes are enabled (PLANDAY_ENABLE_WRITES, or the gateway host policy enableWrites).';
 
@@ -465,7 +501,8 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
 
   // -------------------------------------------------------------------------
   // Writes. No tool publishes the schedule, changes or deletes a published shift, swaps, punches in, changes an
-  // employee or an absence account, sets or reads a wage, or notifies anyone. The only deletion is of a draft shift.
+  // absence account, sets or reads a wage, gives anyone user rights, or notifies anyone. An employee is created or
+  // updated only in their work fields. The only deletion is of a draft shift.
 
   defineTool({
     name: 'planday_create_shift',
@@ -697,6 +734,75 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     self: true,
     check: absencePeriod,
     handler: async (client, input, me) => requestMyAbsence(client, me as SelfEmployee, input),
+  }),
+  defineTool({
+    name: 'planday_create_employee',
+    title: 'Create employee (Planday)',
+    description: `Create an employee with their work details: first and last name, departments (required), and optionally work e-mail, mobile, job title, employee groups, hire date, primary department and gender (when the portal requires it). With a work e-mail Planday makes it the username; without one the employee is a draft without a login. No invitation is sent and nobody gets a login link or password from here; inviting is done in Planday. Planday may require more fields, depending on the portal. ${EMPLOYEE_NEVER} The employee is read back, and the answer shows what was sent and what Planday holds. ${WRITE_NOTE}`,
+    inputShape: {
+      firstName: personName('First name.'),
+      lastName: personName('Last name.'),
+      departments: departmentList.describe('The departments the employee works in, 1 to 50 ids.'),
+      email: workEmail.optional(),
+      cellPhone: cellPhone.optional(),
+      cellPhoneCountryCode: countryCode.optional(),
+      jobTitle: jobTitle.optional(),
+      employeeGroups: groupList.optional().describe('The employee groups (e.g. kitchen, bar), up to 50 ids.'),
+      hiredFrom: dateSchema.describe('Hire date, YYYY-MM-DD.').optional(),
+      primaryDepartmentId: recordId('The primary department, one of departments (only on portals with the field).').optional(),
+      gender: z.enum(['Male', 'Female']).optional().describe('Only when the portal requires it.'),
+    },
+    annotations: WRITE_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Created employee.',
+    upstream: [
+      { access: 'write', method: 'POST', path: '/hr/v1.0/employees' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/{employeeId}' },
+    ],
+    change: change('create', 'employee', {
+      departments: 'count',
+      employeeGroups: 'count',
+      primaryDepartmentId: 'recordId',
+      hiredFrom: 'date',
+    }),
+    check: employeeFields,
+    handler: async (client, input) => createEmployee(client, input),
+  }),
+  defineTool({
+    name: 'planday_update_employee',
+    title: 'Update employee (Planday)',
+    description: `Change an employee's work details: first or last name, mobile, job title, departments, employee groups, hire date or primary department. A field left out is not sent and keeps its value; departments and employee groups are the full new lists. The work e-mail is not changed here (it is the employee's login in Planday). ${EMPLOYEE_NEVER} The employee is read first and again afterwards: the answer shows the old values of the fields sent (before), what Planday now holds, and any other work field that changed. ${WRITE_NOTE}`,
+    inputShape: {
+      employeeId: recordId('The employee.'),
+      firstName: personName('New first name.').optional(),
+      lastName: personName('New last name.').optional(),
+      cellPhone: cellPhone.optional(),
+      cellPhoneCountryCode: countryCode.optional(),
+      jobTitle: jobTitle.optional(),
+      departments: departmentList.optional().describe('The full new list of departments, 1 to 50 ids.'),
+      employeeGroups: groupList.optional().describe('The full new list of employee groups, up to 50 ids (empty: none).'),
+      hiredFrom: dateSchema.describe('New hire date, YYYY-MM-DD.').optional(),
+      primaryDepartmentId: recordId('The primary department (only on portals with the field).').optional(),
+    },
+    annotations: WRITE_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Updated employee.',
+    upstream: [
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/{employeeId}' },
+      { access: 'write', method: 'PUT', path: '/hr/v1.0/employees/{employeeId}' },
+    ],
+    change: change('update', 'employee', {
+      employeeId: 'recordId',
+      departments: 'count',
+      employeeGroups: 'count',
+      primaryDepartmentId: 'recordId',
+      hiredFrom: 'date',
+    }),
+    check: input =>
+      Object.keys(input).filter(key => key !== 'employeeId' && input[key] !== undefined).length === 0
+        ? 'Nothing to change: give at least one field besides employeeId.'
+        : employeeFields(input),
+    handler: async (client, input) => updateEmployee(client, input),
   }),
 ];
 

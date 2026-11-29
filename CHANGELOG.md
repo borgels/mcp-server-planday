@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.0
+
+- Two write tools for whoever keeps the staff list and the schedule:
+  `create_employee` (`POST /hr/v1.0/employees`) and `update_employee`
+  (`PUT /hr/v1.0/employees/{id}`). Off unless writes are enabled; record kind
+  `employee` in the change spec, `requiresConfirmation` false, no money moved.
+- Only the work fields are sent, from a fixed list (`EMPLOYEE_WRITE_FIELDS`):
+  first and last name, work e-mail (create only; sent as username and e-mail),
+  mobile and its country, job title, departments, employee groups, hire date,
+  primary department and gender (create only, for portals that require it).
+  Never sent: CPR number, bank account, birth date, salary identifier, work
+  hours, contract rule, employee type, home address, supervisor settings,
+  security groups, user rights or admin access, and passwords. The input
+  schemas are strict, so no other field gets through.
+- Create sends no invitation: Planday's invite is a separate endpoint that no
+  tool calls. Without an e-mail the employee is a draft without a login.
+- Both read the employee back and answer with what was sent and what Planday
+  holds (`notAsSent` names a field not held as sent). Update reads first and
+  answers with the old values of the fields sent (`before`) and any other work
+  field that changed (`alsoChanged`). If the read-back fails after Planday
+  accepted the write, the answer says so instead of failing, so the write is
+  not repeated by mistake.
+- The client's fixed list of writes gets exactly `POST /hr/v1.0/employees` and
+  `PUT /hr/v1.0/employees/{id}`; invite, deactivate, change username and reset
+  password stay refused.
+
 ## 0.5.0
 
 - Gateway: act as the person. The call context takes `actAs: { email, name? }`

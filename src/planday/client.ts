@@ -103,6 +103,10 @@ export const ALLOWED_WRITES: ReadonlyArray<{ method: 'POST' | 'PUT' | 'DELETE'; 
   // Absence: submit a request on an employee's behalf, and approve a request.
   { method: 'POST', path: /^\/absence\/v1\.0\/absencerequests$/ },
   { method: 'PUT', path: /^\/absence\/v1\.0\/absencerequests\/\d+\/approve$/ },
+  // Create an employee, and update one: the tools send only the work fields (never special fields, salary, security
+  // groups, user rights or passwords). Invite, deactivate, change username and reset password stay refused.
+  { method: 'POST', path: /^\/hr\/v1\.0\/employees$/ },
+  { method: 'PUT', path: /^\/hr\/v1\.0\/employees\/\d+$/ },
 ];
 
 /** An access token is renewed this long before it expires. */
