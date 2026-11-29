@@ -908,7 +908,8 @@ export class EmployeeCreatedWithoutIdError extends Error {
  * Create an employee with POST /hr/v1.0/employees, sending only EMPLOYEE_WRITE_FIELDS. The work e-mail, when given, is
  * sent as both `userName` and `email` (Planday's username must be the e-mail); without it Planday makes a draft
  * employee without a login. Planday sends no invitation on create: the invitation is its own endpoint
- * (POST .../employees/{id}/invite), which no tool calls, so nobody gets a login link or a password from here. No
+ * (POST .../employees/{id}/invite), which no tool calls, and no password is sent. With an e-mail the employee has a
+ * Planday username and can likely set a password through Planday's forgotten-password link. No
  * security group or user right is sent. The new employee is read back (GET .../employees/{id}) and the answer shows
  * what was sent, what Planday holds, and any field Planday does not hold as sent.
  */

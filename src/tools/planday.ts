@@ -738,7 +738,7 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
   defineTool({
     name: 'planday_create_employee',
     title: 'Create employee (Planday)',
-    description: `Create an employee with their work details: first and last name, departments (required), and optionally work e-mail, mobile, job title, employee groups, hire date, primary department and gender (when the portal requires it). With a work e-mail Planday makes it the username; without one the employee is a draft without a login. No invitation is sent and nobody gets a login link or password from here; inviting is done in Planday. Planday may require more fields, depending on the portal. ${EMPLOYEE_NEVER} The employee is read back, and the answer shows what was sent and what Planday holds. ${WRITE_NOTE}`,
+    description: `Create an employee with their work details: first and last name, departments (required), and optionally work e-mail, mobile, job title, employee groups, hire date, primary department and gender (when the portal requires it). No invitation and no password are sent. With a work e-mail Planday makes it the employee's username, so the employee can likely set a password themselves with Planday's forgotten-password link; without an e-mail the employee is a draft with no login. Planday may require more fields, depending on the portal. ${EMPLOYEE_NEVER} The employee is read back, and the answer shows what was sent and what Planday holds. ${WRITE_NOTE}`,
     inputShape: {
       firstName: personName('First name.'),
       lastName: personName('Last name.'),

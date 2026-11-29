@@ -14,8 +14,11 @@
   hours, contract rule, employee type, home address, supervisor settings,
   security groups, user rights or admin access, and passwords. The input
   schemas are strict, so no other field gets through.
-- Create sends no invitation: Planday's invite is a separate endpoint that no
-  tool calls. Without an e-mail the employee is a draft without a login.
+- Create sends no invitation and no password: Planday's invite is a separate
+  endpoint that no tool calls. With a work e-mail the employee gets a Planday
+  username and can likely set a password themselves with Planday's
+  forgotten-password link; without an e-mail the employee is a draft with no
+  login.
 - Both read the employee back and answer with what was sent and what Planday
   holds (`notAsSent` names a field not held as sent). Update reads first and
   answers with the old values of the fields sent (`before`) and any other work

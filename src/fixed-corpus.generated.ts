@@ -150,7 +150,7 @@ export const FIXED_CORPUS: readonly string[] = [
   "Content-Type",
   "Content-Type, Authorization, mcp-session-id, mcp-protocol-version",
   "Create a shift as a draft: employees do not see it until someone publishes the schedule in Planday. Planday refuses a shift that conflicts with others, and the department's break rules apply. No wage is set. ",
-  "Create an employee with their work details: first and last name, departments (required), and optionally work e-mail, mobile, job title, employee groups, hire date, primary department and gender (when the portal requires it). With a work e-mail Planday makes it the username; without one the employee is a draft without a login. No invitation is sent and nobody gets a login link or password from here; inviting is done in Planday. Planday may require more fields, depending on the portal. ",
+  "Create an employee with their work details: first and last name, departments (required), and optionally work e-mail, mobile, job title, employee groups, hire date, primary department and gender (when the portal requires it). No invitation and no password are sent. With a work e-mail Planday makes it the employee's username, so the employee can likely set a password themselves with Planday's forgotten-password link; without an e-mail the employee is a draft with no login. Planday may require more fields, depending on the portal. ",
   "Create draft shift (Planday)",
   "Create employee (Planday)",
   "Created draft shift.",
