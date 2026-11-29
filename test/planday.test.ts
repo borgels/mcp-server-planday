@@ -278,6 +278,8 @@ describe('writes', () => {
       'DELETE /scheduling/v1.0/shifts/{shiftId}',
       'POST /timesheet/v1.0/timesheets/approve/simple',
       'PUT /scheduling/v1.0/shifts/{shiftId}',
+      'POST /hr/v1.0/employees',
+      'PUT /hr/v1.0/employees/{employeeId}',
     ].sort());
   });
 });

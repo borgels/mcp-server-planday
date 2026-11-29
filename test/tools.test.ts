@@ -200,6 +200,8 @@ describe('gateway export', () => {
       'register_absence',
       'approve_absence_request',
       'request_my_absence',
+      'create_employee',
+      'update_employee',
     ]);
     const ajv = new Ajv({ strict: true });
     for (const tool of plandayGatewayTools) {

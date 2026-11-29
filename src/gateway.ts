@@ -63,7 +63,10 @@ import {
  * writes (src/planday/client.ts, ALLOWED_WRITES). The only DELETE is of one
  * shift, which the tool sends only after reading it as a draft; there is no
  * tool that reads or changes wages, pay rates, salary codes, CPR numbers,
- * bank accounts or birth dates, or changes an employee.
+ * bank accounts or birth dates, or gives anyone user rights or admin access.
+ * An employee is created or updated only in their work fields (names, work
+ * e-mail on create, mobile, job title, departments, employee groups, hire
+ * date, primary department, gender on create).
  */
 
 export type { AuditSink, InstancePolicy } from './planday/policy.js';

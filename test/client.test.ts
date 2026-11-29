@@ -109,8 +109,15 @@ describe('PlandayClient', () => {
   it('sends only the writes on its fixed list, and no DELETE but of one shift', async () => {
     const fetchImpl = makeFetch(() => jsonResponse({ data: { id: 1 } }, 200));
     const client = makeClient(fetchImpl);
-    await expect(client.post('/hr/v1.0/employees', {})).rejects.toThrow('Refused');
-    await expect(client.put('/hr/v1.0/employees/1', {})).rejects.toThrow('Refused');
+    await expect(client.post('/hr/v1.0/employees/1/invite', {})).rejects.toThrow('Refused');
+    await expect(client.put('/hr/v1.0/employees/deactivate/1', {})).rejects.toThrow('Refused');
+    await expect(client.put('/hr/v1.0/employees/reactivate/1', {})).rejects.toThrow('Refused');
+    await expect(client.put('/hr/v1.0/employees/1/change_username', {})).rejects.toThrow('Refused');
+    await expect(client.put('/hr/v1.0/employees/1/reset_password', {})).rejects.toThrow('Refused');
+    await expect(client.post('/hr/v1.0/employees/1/customfields/custom_1/value', {})).rejects.toThrow('Refused');
+    await expect(client.put('/hr/v1.0/employees', {})).rejects.toThrow('Refused');
+    await expect(client.post('/hr/v1.0/employees/1', {})).rejects.toThrow('Refused');
+    await expect(client.put('/securityGroupMembership/v1.0/securityGroups/membership/1', {})).rejects.toThrow('Refused');
     await expect(client.put('/scheduling/v1.0/shifts/1/employee', {})).rejects.toThrow('Refused');
     await expect(client.delete('/scheduling/v1.0/shifts')).rejects.toThrow('Refused');
     await expect(client.delete('/hr/v1.0/employees/1')).rejects.toThrow('Refused');
@@ -137,6 +144,8 @@ describe('PlandayClient', () => {
     await expect(client.put('/punchclock/v1.0/punchclockshifts', {})).resolves.toEqual({ data: { id: 1 } });
     await expect(client.post('/absence/v1.0/absencerequests', {})).resolves.toEqual({ data: { id: 1 } });
     await expect(client.put('/absence/v1.0/absencerequests/5/approve', {})).resolves.toEqual({ data: { id: 1 } });
+    await expect(client.post('/hr/v1.0/employees', {})).resolves.toEqual({ data: { id: 1 } });
+    await expect(client.put('/hr/v1.0/employees/5', {})).resolves.toEqual({ data: { id: 1 } });
   });
 
   it('refuses unsafe base URLs without echoing credentials', () => {

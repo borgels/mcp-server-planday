@@ -7,7 +7,8 @@ export const READ_TOOL_ANNOTATIONS = {
 
 /**
  * Write tools: the everyday changes of a shift planner (draft shifts,
- * assignments, requests, punch clock approval and punch-out, absence). The
+ * assignments, requests, punch clock approval and punch-out, absence) and
+ * the work details of employees. The
  * only deletion is of a draft shift, which no employee has seen and nobody
  * has worked, so it is not marked destructive; repeating a create makes a
  * duplicate.

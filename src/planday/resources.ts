@@ -25,7 +25,10 @@ import type { QueryValue, UpstreamClient } from './client.js';
  * they come. Salary identifier, home address, gender, username and the
  * reason for a deactivation are left out as well. No tool reads wages, pay
  * rates, salary codes or the time-and-cost figures; shift types are read
- * without their pay fields, shifts without their default wage.
+ * without their pay fields, shifts without their default wage. Creating and
+ * updating an employee sends only the work fields in EMPLOYEE_WRITE_FIELDS:
+ * never a special field, a salary field, a security group, a user right or a
+ * password.
  */
 
 type Json = Record<string, unknown>;
@@ -796,6 +799,167 @@ export async function registerAbsence(
     }
   }
   return { registered: true, requestId, employeeId: input.employeeId, from: input.from, to: input.to, days };
+}
+
+// ---------------------------------------------------------------------------
+// Employees: create and update (https://openapi.planday.com/hr/swagger/v1.0/swagger.json, EmployeeInputCreate and
+// EmployeeInputUpdate)
+
+/**
+ * The only employee fields this server ever sends, on create and update: the work fields a shift planner keeps. Never
+ * sent: the special fields (ssn, i.e. CPR, bankAccount, birthDate), salaryIdentifier, workHours, contractRulesRuleId,
+ * employeeTypeId, the home address, isSupervisor, supervisorId, isPublic, skillIds, userName on update, and anything
+ * about security groups, user rights or passwords (separate Planday APIs that no tool calls). The body is built from
+ * this list, never from the input as a whole.
+ */
+export const EMPLOYEE_WRITE_FIELDS = [
+  'firstName',
+  'lastName',
+  'email',
+  'cellPhone',
+  'cellPhoneCountryCode',
+  'jobTitle',
+  'departments',
+  'employeeGroups',
+  'hiredFrom',
+  'primaryDepartmentId',
+  'gender',
+] as const;
+
+type EmployeeWriteField = (typeof EMPLOYEE_WRITE_FIELDS)[number];
+type EmployeeValue = string | number | number[] | null;
+type EmployeeValues = Partial<Record<EmployeeWriteField, EmployeeValue>>;
+
+/** The work fields of an employee as read back after a write; gender is only shown when it was sent. */
+const employeeHeld = employee.extend({
+  cellPhoneCountryCode: text(10).nullable().optional(),
+  gender: z.enum(['Male', 'Female']).nullable().optional(),
+});
+
+const createdEmployee = z.object({ id });
+
+/** The values of the write fields as Planday holds them, in the form they were sent. */
+function heldValues(row: z.infer<typeof employeeHeld>, fields: readonly EmployeeWriteField[]): EmployeeValues {
+  const held: EmployeeValues = {};
+  for (const field of fields) {
+    const value = field === 'hiredFrom' ? (row.hiredFrom ?? row.hiredDate)?.slice(0, 10) : row[field];
+    held[field] = Array.isArray(value) ? [...value].sort((a, b) => a - b) : (value ?? null);
+  }
+  return held;
+}
+
+function sameValue(a: EmployeeValue | undefined, b: EmployeeValue | undefined): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    const sorted = [...b].sort((x, y) => x - y);
+    return [...a].sort((x, y) => x - y).every((entry, i) => entry === sorted[i]);
+  }
+  const norm = (value: EmployeeValue | undefined) => (typeof value === 'string' ? value.trim() : (value ?? null));
+  return norm(a) === norm(b);
+}
+
+/** The fields of `sent` whose value Planday does not hold as sent. */
+function notAsSent(sent: EmployeeValues, held: EmployeeValues): EmployeeWriteField[] {
+  return (Object.keys(sent) as EmployeeWriteField[]).filter(field => !sameValue(sent[field], held[field]));
+}
+
+/** The write fields that may be shown back: gender only when it was sent. */
+function shownFields(sent: EmployeeValues): EmployeeWriteField[] {
+  return EMPLOYEE_WRITE_FIELDS.filter(field => field !== 'gender' || sent.gender !== undefined);
+}
+
+/** Only the allowed fields that were given, in a fixed order. */
+function pickWriteFields(input: Record<string, unknown>, allowed: readonly EmployeeWriteField[]): EmployeeValues {
+  const out: EmployeeValues = {};
+  for (const field of allowed) {
+    const value = input[field];
+    if (value !== undefined) out[field] = value as EmployeeValue;
+  }
+  return out;
+}
+
+const CREATE_FIELDS: readonly EmployeeWriteField[] = EMPLOYEE_WRITE_FIELDS;
+/** Update: no email (Planday ignores it on update and changes the login separately) and no gender. */
+const UPDATE_FIELDS: readonly EmployeeWriteField[] = EMPLOYEE_WRITE_FIELDS.filter(field => field !== 'email' && field !== 'gender');
+
+const READ_BACK_FAILED =
+  'The change was sent and Planday accepted it, but reading the employee back failed; check the employee in Planday before trying again.';
+
+/** Read one employee's work fields, or undefined when the read fails (the write has already happened). */
+async function readBack(client: UpstreamClient, employeeId: number): Promise<z.infer<typeof employeeHeld> | undefined> {
+  try {
+    return record(employeeHeld, await get(client, idPath('/hr/v1.0/employees', employeeId, 'employeeId')), employeeId);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Planday accepted the create but did not say which employee it made: our own text, so it is not simply retried. */
+export class EmployeeCreatedWithoutIdError extends Error {
+  constructor() {
+    super(
+      'Planday accepted the new employee but answered without its id. The employee may have been created; look for them in Planday before trying again.',
+    );
+    this.name = 'EmployeeCreatedWithoutIdError';
+  }
+}
+
+/**
+ * Create an employee with POST /hr/v1.0/employees, sending only EMPLOYEE_WRITE_FIELDS. The work e-mail, when given, is
+ * sent as both `userName` and `email` (Planday's username must be the e-mail); without it Planday makes a draft
+ * employee without a login. Planday sends no invitation on create: the invitation is its own endpoint
+ * (POST .../employees/{id}/invite), which no tool calls, and no password is sent. With an e-mail the employee has a
+ * Planday username and can likely set a password through Planday's forgotten-password link. No
+ * security group or user right is sent. The new employee is read back (GET .../employees/{id}) and the answer shows
+ * what was sent, what Planday holds, and any field Planday does not hold as sent.
+ */
+export async function createEmployee(client: UpstreamClient, input: Record<string, unknown>): Promise<Json> {
+  const sent = pickWriteFields(input, CREATE_FIELDS);
+  const body: Json = { ...sent, ...(typeof sent.email === 'string' ? { userName: sent.email } : {}) };
+  const answer = createdEmployee.safeParse(
+    (nestedFailuresAsStatus(await client.post('/hr/v1.0/employees', body)) as { data?: unknown } | null)?.data,
+  );
+  if (!answer.success) throw new EmployeeCreatedWithoutIdError();
+  const employeeId = answer.data.id;
+  const row = await readBack(client, employeeId);
+  if (!row) return { created: true, employeeId, sent, held: null, readBack: 'failed', note: READ_BACK_FAILED };
+  const held = heldValues(row, shownFields(sent));
+  const differs = notAsSent(sent, held);
+  return { created: true, employeeId, sent, held, ...(differs.length > 0 ? { notAsSent: differs } : {}) };
+}
+
+/**
+ * Update an employee with PUT /hr/v1.0/employees/{id}, sending only the allowed fields that were given (EmployeeInput-
+ * Update has no required field; a field left out is not sent). The employee is read first, for the old values of the
+ * fields to change (`before`), and read again afterwards (`held`). Any other work field that differs afterwards is
+ * named in `alsoChanged`, so a change Planday made beyond the fields sent is not hidden. No special field, salary
+ * field, security group, user right, username or password is sent.
+ */
+export async function updateEmployee(client: UpstreamClient, input: { employeeId: number } & Record<string, unknown>): Promise<Json> {
+  const { employeeId } = input;
+  const path = idPath('/hr/v1.0/employees', employeeId, 'employeeId');
+  const current = record(employeeHeld, await get(client, path), employeeId);
+  const sent = pickWriteFields(input, UPDATE_FIELDS);
+  const fields = Object.keys(sent) as EmployeeWriteField[];
+  if (fields.length === 0) throw new RefusedChangeError('Refused: nothing to change. Nothing was sent to Planday.');
+  const before = heldValues(current, UPDATE_FIELDS);
+  nestedFailuresAsStatus(await client.put(path, sent));
+  const row = await readBack(client, employeeId);
+  const beforeSent = Object.fromEntries(fields.map(field => [field, before[field] ?? null]));
+  if (!row) return { updated: true, employeeId, sent, before: beforeSent, held: null, readBack: 'failed', note: READ_BACK_FAILED };
+  const after = heldValues(row, UPDATE_FIELDS);
+  const held = Object.fromEntries(fields.map(field => [field, after[field] ?? null]));
+  const differs = notAsSent(sent, after);
+  const alsoChanged = UPDATE_FIELDS.filter(field => !fields.includes(field) && !sameValue(before[field], after[field]));
+  return {
+    updated: true,
+    employeeId,
+    sent,
+    before: beforeSent,
+    held,
+    ...(differs.length > 0 ? { notAsSent: differs } : {}),
+    ...(alsoChanged.length > 0 ? { alsoChanged } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
