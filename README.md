@@ -65,7 +65,9 @@ npm run build
 Claude Code:
 
 ```bash
-claude mcp add planday   --env PLANDAY_CLIENT_ID=<app id> --env PLANDAY_REFRESH_TOKEN=<token>   -- node /path/to/mcp-server-planday/dist/transports/stdio.js
+claude mcp add planday \
+  --env PLANDAY_CLIENT_ID=<app id> --env PLANDAY_REFRESH_TOKEN=<token> \
+  -- node /path/to/mcp-server-planday/dist/transports/stdio.js
 ```
 
 Claude Desktop (`claude_desktop_config.json`), or any client that launches stdio servers:
