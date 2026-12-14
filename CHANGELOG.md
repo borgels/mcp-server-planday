@@ -12,7 +12,8 @@
   calls. `complete` is false when a page could not be read or the most pages were read.
 - The tool has a fixed output form: an `outputSchema` on the MCP server and in the gateway catalog
   (`GatewayToolDefinition.outputSchema`), and its answer as `structuredContent` in that form. An answer that does not
-  fit goes on as text only, behind a note that the call succeeded (as in the template). No other tool changes.
+  fit goes on as text only, without structuredContent and behind a note that the call succeeded, on the MCP server
+  and on the gateway (which checks the final, redacted data). No other tool changes.
 
 ## 0.6.0
 

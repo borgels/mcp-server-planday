@@ -274,6 +274,26 @@ describe('the fixed form on the MCP server and in the catalog', () => {
     expect(JSON.parse(texts(result)[0]!)).toEqual(result.structuredContent);
   });
 
+  it('passes an answer that does not fit the form on as text only on the gateway', async () => {
+    // The overview always builds its form; a check that fails stands for a future mistake in it.
+    const { options } = planday({ ...NAMES, 'GET /scheduling/v1.0/shifts': pagedShifts(SHIFTS, 50) });
+    const gw = testGateway(options);
+    const spy = vi.spyOn(OVERVIEW.outputSchema!, 'safeParse').mockReturnValue({ success: false } as never);
+    try {
+      const result = await gw.callTool('shift_overview', { from: '2026-11-20', to: '2026-11-22' });
+      expect(result.structuredContent).toBeUndefined();
+      expect(result.isError).toBe(true);
+      expect(texts(result)[0]).toBe(OUTPUT_NOT_IN_FORM_NOTE);
+      expect(texts(result)[1]).toContain('"totals":{"shifts":3');
+    } finally {
+      spy.mockRestore();
+    }
+    // In form: structuredContent and no error.
+    const ok = await gw.callTool('shift_overview', { from: '2026-11-20', to: '2026-11-22' });
+    expect(ok.isError).toBeUndefined();
+    expect(ok.structuredContent).toBeDefined();
+  });
+
   it('passes an answer that does not fit the form on as text only', () => {
     const notInForm = { period: { from: '2026-11-20', to: '2026-11-22' }, totals: { shifts: 'many' } };
     const result = mcpToolResult(OVERVIEW, notInForm);

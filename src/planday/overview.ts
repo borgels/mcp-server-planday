@@ -141,7 +141,7 @@ interface ShiftTime {
 
 /**
  * A Planday date and time. Planday gives the portal's local time without offset (and the shift's IANA time zone); a
- * value that has an offset is read as it is. A local time in a DST gap or overlap is read as the zone's offset before.
+ * value that has an offset is read as it is. A local time in a DST gap or overlap gets one of the two offsets around it.
  */
 export function shiftTime(value: unknown, timeZone: string | undefined): ShiftTime | undefined {
   if (typeof value !== 'string') return undefined;

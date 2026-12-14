@@ -51,7 +51,7 @@ No tool publishes a schedule, changes or deletes a published shift, swaps shifts
 - `days`: every date in the period with `shifts`, `openShifts` and `hours`.
 - `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `id`, `date`, `start` and `end` (ISO 8601 with offset, or null), `startTime` and `endTime` (local HH:MM), `hours` (decimal hours from start to end, breaks not subtracted), `employee`, `department`, `employeeGroup` and `position` (each `{ id, name }` or null; `employee` null means an open shift, a `name` null that it could not be read) and `status` (Planday's own code).
 
-A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server passes it on as text only, behind a note that the call succeeded.
+A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded.
 
 ### Personal data
 

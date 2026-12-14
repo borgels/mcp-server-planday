@@ -26,6 +26,7 @@ import {
   executeTool,
   findTool,
   logFieldValue,
+  OUTPUT_NOT_IN_FORM_NOTE,
   validateCall,
   validateStartupConfig,
   type PlandayChangeAction,
@@ -472,8 +473,11 @@ function buildGateway(options: PlandayGatewayOptions, clientId: string, refreshT
           result => {
             // The data also goes into the text, built from this final, redacted copy, so the sink check covers it.
             const final = withDataInText(
-              withFailureInForm(
-                JSON.parse(JSON.stringify(redactDeep(redactDeep(result, redactor), redactor))) as GatewayToolResult,
+              inDeclaredForm(
+                toolName,
+                withFailureInForm(
+                  JSON.parse(JSON.stringify(redactDeep(redactDeep(result, redactor), redactor))) as GatewayToolResult,
+                ),
               ),
             );
             return leaksSecret(final, redactor) ? withheldResult() : final;
@@ -542,6 +546,30 @@ function withDataInText(result: GatewayToolResult): GatewayToolResult {
   return {
     ...result,
     content: [{ type: 'text', text: `${summary}\n\n${JSON.stringify(result.structuredContent)}` }, ...rest],
+  };
+}
+
+/**
+ * A tool with a fixed form (outputSchema): the final, redacted data is checked against it. Data that does not fit is
+ * never refused: it goes on as text only, without structuredContent, behind a note that the call succeeded, marked as
+ * an error for the protocol only (as on the MCP server, mcpToolResult), because a client that has the form refuses a
+ * successful answer without structuredContent.
+ */
+function inDeclaredForm(toolName: string, result: GatewayToolResult): GatewayToolResult {
+  if (result.isError || result.structuredContent === undefined) return result;
+  const name = typeof toolName === 'string' ? toolName.trim() : '';
+  const tool = name ? findTool(`${TOOL_PREFIX}${stripPrefix(name)}`) : undefined;
+  if (!tool?.outputSchema || tool.outputSchema.safeParse(result.structuredContent).success) return result;
+  const { structuredContent, content, ...rest } = result;
+  const [first, ...others] = content;
+  return {
+    ...rest,
+    isError: true,
+    content: [
+      { type: 'text', text: OUTPUT_NOT_IN_FORM_NOTE },
+      { type: 'text', text: `${first?.text ?? ''}\n\n${JSON.stringify(structuredContent)}` },
+      ...others,
+    ],
   };
 }
 
