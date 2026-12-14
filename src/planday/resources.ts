@@ -100,7 +100,7 @@ const manualBreak = z.object({
 });
 
 /** A shift. The default wage (defaultWage) is not here. */
-const shift = z.object({
+export const shiftSchema = z.object({
   id,
   departmentId: id.nullable().optional(),
   employeeId: id.nullable().optional(),
@@ -122,6 +122,8 @@ const shift = z.object({
   skillIds: ids.nullable().optional(),
   manualBreaks: z.array(manualBreak).max(100).nullable().optional(),
 });
+
+const shift = shiftSchema;
 
 /** A shift type, without its pay fields (salaryCode, payPercentage, payMonetary, paymentType). */
 const shiftType = z.object({
@@ -190,6 +192,44 @@ function list<S extends z.ZodType>(schema: S, body: unknown): { rows: Array<z.in
 
 async function get(client: UpstreamClient, path: string, query?: Record<string, QueryValue>): Promise<unknown> {
   return nestedFailuresAsStatus(await client.get(path, query));
+}
+
+/** Rows read through every page of a list, and whether every page was read. */
+export interface PageRead<T> {
+  rows: T[];
+  complete: boolean;
+}
+
+/**
+ * Every page of a list (`offset` and `limit`), up to `maxPages`. The first page must be read; a later page that fails
+ * or does not fit stops the read with `complete` false, as does reaching the most pages while Planday has more.
+ */
+export async function readAllPages<S extends z.ZodType>(
+  client: UpstreamClient,
+  path: string,
+  query: Record<string, QueryValue>,
+  schema: S,
+  pageSize: number,
+  maxPages: number,
+): Promise<PageRead<z.infer<S>>> {
+  const rows: Array<z.infer<S>> = [];
+  let offset = 0;
+  for (let page = 0; page < maxPages; page += 1) {
+    let read: ReturnType<typeof list<S>>;
+    try {
+      read = list(schema, await get(client, path, { ...query, offset, limit: pageSize }));
+    } catch (error) {
+      if (page === 0) throw error;
+      return { rows, complete: false };
+    }
+    rows.push(...read.rows);
+    offset += read.rows.length;
+    // Without paging, a short page is the last one.
+    if (read.rows.length === 0 || (read.paging ? offset >= read.paging.total : read.rows.length < pageSize)) {
+      return { rows, complete: true };
+    }
+  }
+  return { rows, complete: false };
 }
 
 function idPath(prefix: string, recordId: number, name: string): string {

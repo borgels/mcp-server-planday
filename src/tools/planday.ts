@@ -56,6 +56,7 @@ import {
   runInCallScope,
   validatePolicyConfig,
 } from '../planday/policy.js';
+import { OVERVIEW_DEFAULT_LIMIT, OVERVIEW_MAX_LIMIT, shiftOverview, shiftOverviewOutputShape } from '../planday/overview.js';
 import { daysBetween, isIsoDate, isLocalDateTime, isRecordId, isTime, TIME_PATTERN } from '../planday/values.js';
 
 type ToolAnnotations = typeof READ_TOOL_ANNOTATIONS | typeof WRITE_TOOL_ANNOTATIONS;
@@ -137,6 +138,14 @@ export interface ToolDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
   inputShape: S;
   /** Strict object built from inputShape: unknown arguments are rejected. */
   inputSchema: z.ZodObject;
+  /**
+   * The fixed form of the tool's answer (MCP outputSchema), when it has one: the handler maps Planday's answer into
+   * exactly this shape. Declared on the MCP server's tool and in the gateway catalog; an answer that does not fit is
+   * never refused, it goes on as text only (mcpToolResult). Left out for a tool that passes Planday's data on as it is.
+   */
+  outputShape?: z.ZodRawShape;
+  /** Strict object built from outputShape. */
+  outputSchema?: z.ZodObject;
   annotations: ToolAnnotations;
   /** Whether the result carries upstream content (vs. server metadata). */
   returnsUpstreamContent: boolean;
@@ -164,7 +173,7 @@ export interface ToolDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
   handler: (client: UpstreamClient, input: z.infer<z.ZodObject<S>>, me: SelfEmployee | undefined) => Promise<unknown>;
 }
 
-function defineTool<S extends z.ZodRawShape>(definition: Omit<ToolDefinition<S>, 'inputSchema'>): ToolDefinition {
+function defineTool<S extends z.ZodRawShape>(definition: Omit<ToolDefinition<S>, 'inputSchema' | 'outputSchema'>): ToolDefinition {
   const description = definition.returnsUpstreamContent
     ? `${definition.description} ${UNTRUSTED_CONTENT_NOTE}`
     : definition.description;
@@ -172,6 +181,7 @@ function defineTool<S extends z.ZodRawShape>(definition: Omit<ToolDefinition<S>,
     ...definition,
     description,
     inputSchema: z.strictObject(definition.inputShape),
+    ...(definition.outputShape ? { outputSchema: z.strictObject(definition.outputShape) } : {}),
   } as unknown as ToolDefinition;
 }
 
@@ -343,6 +353,40 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     upstream: [{ access: 'read', method: 'GET', path: '/scheduling/v1.0/shifts' }],
     check: period,
     handler: async (client, input) => listShifts(client, input),
+  }),
+  defineTool({
+    name: 'planday_shift_overview',
+    title: 'Shift overview (Planday)',
+    description:
+      'Who works when, between two dates (inclusive, at most 62 days): every shift with the names of the employee (null for an open shift nobody has taken), department, employee group and position, start and end with the portal\'s UTC offset, hours and status, earliest first; with totals over the whole period (shifts, open shifts, drafts, employees, hours) and per day. For "who is at work today?" and "which shifts are not taken?". No wages, comments or contact details.',
+    inputShape: {
+      from: dateSchema.describe('First date, YYYY-MM-DD.'),
+      to: dateSchema.describe('Last date, YYYY-MM-DD.'),
+      departmentId: recordId('Only this department.').optional(),
+      employeeId: recordId('Only this employee.').optional(),
+      employeeGroupId: recordId('Only this employee group.').optional(),
+      status: z.enum(SHIFT_STATUSES.slice(0, 8) as [string, ...string[]]).optional().describe('Only shifts with this status (Open: not taken).'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(OVERVIEW_MAX_LIMIT)
+        .optional()
+        .describe(`Shifts listed, earliest first (default ${OVERVIEW_DEFAULT_LIMIT}, at most ${OVERVIEW_MAX_LIMIT}); the totals cover every shift.`),
+    },
+    outputShape: shiftOverviewOutputShape,
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Shift overview.',
+    upstream: [
+      { access: 'read', method: 'GET', path: '/scheduling/v1.0/shifts' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/departments' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employeegroups' },
+      { access: 'read', method: 'GET', path: '/scheduling/v1.0/positions' },
+    ],
+    check: period,
+    handler: async (client, input) => shiftOverview(client, input),
   }),
   defineTool({
     name: 'planday_get_shift',
@@ -894,10 +938,11 @@ export function registerTools(server: McpServer, client: RedactingClient): void 
         title: tool.title,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
         annotations: tool.annotations,
       },
       async (input: Record<string, unknown>) => {
-        let result: { content: Array<{ type: 'text'; text: string }>; isError?: true };
+        let result: { content: Array<{ type: 'text'; text: string }>; isError?: true; structuredContent?: Record<string, unknown> };
         try {
           // In a scope with this server's redactor, like a gateway call: audit records and context are redacted.
           const data = await runInCallScope({ redactor: client.redactor }, () => executeTool(tool, client, input));
@@ -1063,10 +1108,25 @@ export function compactJson(data: unknown): string {
   return JSON.stringify(data ?? null);
 }
 
-function mcpToolResult(tool: ToolDefinition, data: unknown) {
+/** In front of an answer that did not fit the tool's fixed form: the call went through, the data is below as text. */
+export const OUTPUT_NOT_IN_FORM_NOTE =
+  "The call succeeded, but the answer did not match the tool's declared output form, so it is given as text only below. Do not repeat the call.";
+
+/**
+ * The MCP result of a successful call. A tool with a fixed form returns its data as structuredContent too, after
+ * checking it against the form; the JSON text stays first for clients that read only text. An answer that does not fit
+ * is never refused: it goes on as text only, behind a note that the call succeeded, marked as an error for the protocol
+ * only, because a client that has the form refuses a successful answer without structuredContent (and so does the
+ * SDK's own server).
+ */
+export function mcpToolResult(tool: ToolDefinition, data: unknown) {
   const content: Array<{ type: 'text'; text: string }> = [{ type: 'text', text: compactJson(data) }];
   if (tool.returnsUpstreamContent) {
     content.push({ type: 'text', text: UNTRUSTED_RESULT_NOTE });
   }
-  return { content };
+  if (!tool.outputSchema) return { content };
+  if (!tool.outputSchema.safeParse(data).success) {
+    return { isError: true as const, content: [{ type: 'text' as const, text: OUTPUT_NOT_IN_FORM_NOTE }, ...content] };
+  }
+  return { content, structuredContent: data as Record<string, unknown> };
 }

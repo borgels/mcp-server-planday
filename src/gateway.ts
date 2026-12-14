@@ -95,6 +95,12 @@ export interface GatewayToolDefinition {
   riskLevel: GatewayRiskLevel;
   enabledByDefault: boolean;
   inputSchema: GatewayJsonObject;
+  /**
+   * The fixed form of the tool's answer (MCP outputSchema), as JSON Schema with an object root, when the tool has one.
+   * A successful call then returns its data as `structuredContent` in this form, so a host can list the form and check
+   * each answer against it. Absent for a tool that passes Planday's data on as it is.
+   */
+  outputSchema?: GatewayJsonObject;
 }
 
 /**
@@ -140,6 +146,8 @@ export interface GatewayToolCatalogEntry {
   readonly riskLevel: GatewayRiskLevel;
   readonly enabledByDefault: boolean;
   readonly inputSchema: { readonly [key: string]: GatewayReadonlyJsonValue };
+  /** The fixed form of the tool's answer, when it has one (see GatewayToolDefinition.outputSchema). */
+  readonly outputSchema?: { readonly [key: string]: GatewayReadonlyJsonValue };
   readonly upstream: readonly GatewayUpstreamOperation[];
   /**
    * True when the tool can read more than its name says (anything in the
@@ -189,9 +197,9 @@ export interface PlandayGatewayOptions extends Omit<PlandayClientOptions, 'clien
  * strict mode unless format plugins are installed, and zod already checks
  * these values when the call runs.
  */
-function toGatewayJsonSchema(tool: ToolDefinition): GatewayJsonObject {
-  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.inputSchema, {
-    io: 'input',
+function toGatewayJsonSchema(schemaOf: z.ZodObject, io: 'input' | 'output' = 'input'): GatewayJsonObject {
+  const { $schema: _ignored, ...schema } = z.toJSONSchema(schemaOf, {
+    io,
     override: ctx => {
       delete (ctx.jsonSchema as Record<string, unknown>).format;
     },
@@ -210,7 +218,8 @@ function toGatewayDefinition(tool: ToolDefinition): GatewayToolDefinition {
     description: tool.description,
     riskLevel: tool.annotations.readOnlyHint ? 'read' : tool.annotations.destructiveHint ? 'destructive' : 'write',
     enabledByDefault: tool.annotations.readOnlyHint,
-    inputSchema: toGatewayJsonSchema(tool),
+    inputSchema: toGatewayJsonSchema(tool.inputSchema),
+    ...(tool.outputSchema ? { outputSchema: toGatewayJsonSchema(tool.outputSchema, 'output') } : {}),
   };
 }
 
