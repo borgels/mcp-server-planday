@@ -231,7 +231,7 @@ async function readNames<S extends z.ZodType>(
   };
   let read: PageRead<z.infer<S>>;
   try {
-    read = await readAllPages(client, path, {}, schema, 50, maxPages, rows => found(rows.slice(-50)));
+    read = await readAllPages(client, path, {}, schema, 50, maxPages, found);
   } catch {
     return { byId, complete: false };
   }
