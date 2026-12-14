@@ -28,7 +28,7 @@ export const OVERVIEW_MAX_LIMIT = 200;
 const recordId = z.number().int().positive();
 const named = z.strictObject({
   id: recordId,
-  /** The name in Planday, or null when it could not be read. */
+  /** The name in Planday, or null when it could not be read (or the employee is no longer active). */
   name: z.string().nullable(),
 });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -83,7 +83,7 @@ export const shiftOverviewOutputShape = {
     hours,
     openHours: hours,
   }),
-  /** Every date in the period, in order, also those without shifts. */
+  /** Every date in the period, in order, also those without shifts. A shift Planday dates outside the period is in the totals only. */
   days: z.array(overviewDay).max(62),
   /** The shifts, earliest first, at most `limit`; totals.shifts minus their number is how many more there are. */
   shifts: z.array(overviewShift).max(OVERVIEW_MAX_LIMIT),
@@ -207,26 +207,35 @@ interface Names {
   complete: boolean;
 }
 
-/** The names on every page of a list, up to the most pages. A failed read gives the names read so far, incomplete. */
+/**
+ * The names of the ids wanted, read page by page until every one is found or the list ends (at most `maxPages`).
+ * Complete when the list was read to the end or every id wanted was found; an id not in a list read to the end (an
+ * employee no longer active, say) keeps a null name. A failed read gives the names read so far.
+ */
 async function readNames<S extends z.ZodType>(
   client: UpstreamClient,
   path: string,
   schema: S,
   nameOf: (row: z.infer<S>) => string | undefined,
   maxPages: number,
+  wanted: ReadonlySet<number>,
 ): Promise<Names> {
   const byId = new Map<number, string>();
+  const found = (rows: ReadonlyArray<z.infer<S>>) => {
+    for (const row of rows) {
+      const id = (row as { id: number }).id;
+      const name = nameOf(row)?.trim();
+      if (name && wanted.has(id)) byId.set(id, name);
+    }
+    return [...wanted].every(id => byId.has(id));
+  };
   let read: PageRead<z.infer<S>>;
   try {
-    read = await readAllPages(client, path, {}, schema, 50, maxPages);
+    read = await readAllPages(client, path, {}, schema, 50, maxPages, rows => found(rows.slice(-50)));
   } catch {
     return { byId, complete: false };
   }
-  for (const row of read.rows) {
-    const name = nameOf(row)?.trim();
-    if (name) byId.set((row as { id: number }).id, name);
-  }
-  return { byId, complete: read.complete };
+  return { byId, complete: read.complete || [...wanted].every(id => byId.has(id)) };
 }
 
 const plainName = (row: z.infer<typeof namedRow>) => row.name ?? undefined;
@@ -287,16 +296,20 @@ export async function shiftOverview(client: UpstreamClient, input: ShiftOverview
   const read = await readAllPages(client, '/scheduling/v1.0/shifts', query, shiftSchema, SHIFT_PAGE, MAX_SHIFT_PAGES);
   const seen = new Set<number>();
   const rows = read.rows.filter(row => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+  // A shift that came twice means the pages moved while they were read: some shifts may be missing.
+  const shiftsComplete = read.complete && rows.length === read.rows.length;
 
-  // Names are read only for what the shifts refer to.
+  // Names are read only for what the shifts refer to, and only until all of them are found.
   const none: Names = { byId: new Map(), complete: true };
-  const uses = (field: 'employeeId' | 'departmentId' | 'employeeGroupId' | 'positionId') =>
-    rows.some(row => typeof row[field] === 'number');
+  const ids = (field: 'employeeId' | 'departmentId' | 'employeeGroupId' | 'positionId') =>
+    new Set(rows.map(row => row[field]).filter((id): id is number => typeof id === 'number'));
+  const names = <S extends z.ZodType>(path: string, schema: S, nameOf: (row: z.infer<S>) => string | undefined, maxPages: number, wanted: Set<number>) =>
+    wanted.size === 0 ? Promise.resolve(none) : readNames(client, path, schema, nameOf, maxPages, wanted);
   const [employees, departments, groups, positions] = await Promise.all([
-    uses('employeeId') ? readNames(client, '/hr/v1.0/employees', employeeName, fullName, MAX_EMPLOYEE_PAGES) : none,
-    uses('departmentId') ? readNames(client, '/hr/v1.0/departments', namedRow, plainName, MAX_NAME_PAGES) : none,
-    uses('employeeGroupId') ? readNames(client, '/hr/v1.0/employeegroups', namedRow, plainName, MAX_NAME_PAGES) : none,
-    uses('positionId') ? readNames(client, '/scheduling/v1.0/positions', namedRow, plainName, MAX_NAME_PAGES) : none,
+    names('/hr/v1.0/employees', employeeName, fullName, MAX_EMPLOYEE_PAGES, ids('employeeId')),
+    names('/hr/v1.0/departments', namedRow, plainName, MAX_NAME_PAGES, ids('departmentId')),
+    names('/hr/v1.0/employeegroups', namedRow, plainName, MAX_NAME_PAGES, ids('employeeGroupId')),
+    names('/scheduling/v1.0/positions', namedRow, plainName, MAX_NAME_PAGES, ids('positionId')),
   ]);
 
   const zones = rows.map(row => knownTimeZone(row.timeZone)).filter((zone): zone is string => zone !== undefined);
@@ -355,7 +368,7 @@ export async function shiftOverview(client: UpstreamClient, input: ShiftOverview
   return {
     period: { from: input.from, to: input.to },
     timeZone,
-    complete: read.complete && employees.complete && departments.complete && groups.complete && positions.complete,
+    complete: shiftsComplete && employees.complete && departments.complete && groups.complete && positions.complete,
     totals: {
       shifts: totals.shifts,
       openShifts: totals.openShifts,

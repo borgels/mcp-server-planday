@@ -15,7 +15,7 @@ The answers below are shortened. The company, people and numbers are made up.
 **"Who is working in the Harbour Café kitchen on Saturday?"**
 > 4 people: Emma 07–15, Jonas 10–18, Sofie 15–23 and Ali 17–23. The 11–19 shift is still open.
 
-Uses `planday_shift_overview` (names, times and totals for the period in one call).
+Uses `planday_list_departments` and `planday_shift_overview` (names, times and totals for the period in one call).
 
 **"Which shift requests are waiting, and approve Sofie's for Sunday evening."**
 > 3 requests are waiting. Sofie now has Sunday 16–22; the shift was read back to confirm.

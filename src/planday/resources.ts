@@ -211,6 +211,8 @@ export async function readAllPages<S extends z.ZodType>(
   schema: S,
   pageSize: number,
   maxPages: number,
+  /** Stop early, complete, once the rows read so far are all that is needed. */
+  enough?: (rows: ReadonlyArray<z.infer<S>>) => boolean,
 ): Promise<PageRead<z.infer<S>>> {
   const rows: Array<z.infer<S>> = [];
   let offset = 0;
@@ -224,6 +226,7 @@ export async function readAllPages<S extends z.ZodType>(
     }
     rows.push(...read.rows);
     offset += read.rows.length;
+    if (enough?.(rows)) return { rows, complete: true };
     // Without paging, a short page is the last one.
     if (read.rows.length === 0 || (read.paging ? offset >= read.paging.total : read.rows.length < pageSize)) {
       return { rows, complete: true };

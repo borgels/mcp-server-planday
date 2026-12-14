@@ -48,10 +48,10 @@ No tool publishes a schedule, changes or deletes a published shift, swaps shifts
 
 - `period` `{ from, to }` (YYYY-MM-DD), `timeZone` (the portal's IANA zone from the shifts, or null) and `complete` (false when a page of shifts or names could not be read, or more than 2,000 shifts or the most pages of names were read).
 - `totals`: `shifts`, `openShifts` (nobody assigned), `draftShifts`, `employees` (different people), `hours` and `openHours`, over every shift read in the period, not only those listed.
-- `days`: every date in the period with `shifts`, `openShifts` and `hours`.
-- `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `id`, `date`, `start` and `end` (ISO 8601 with offset, or null), `startTime` and `endTime` (local HH:MM), `hours` (decimal hours from start to end, breaks not subtracted), `employee`, `department`, `employeeGroup` and `position` (each `{ id, name }` or null; `employee` null means an open shift, a `name` null that it could not be read) and `status` (Planday's own code).
+- `days`: every date in the period with `shifts`, `openShifts` and `hours`. A shift Planday dates outside the period counts in `totals` only.
+- `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `id`, `date`, `start` and `end` (ISO 8601 with offset, or null), `startTime` and `endTime` (local HH:MM), `hours` (decimal hours from start to end, breaks not subtracted), `employee`, `department`, `employeeGroup` and `position` (each `{ id, name }` or null; `employee` null means an open shift, a `name` null that it could not be read or that the employee is no longer active) and `status` (Planday's own code).
 
-A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded.
+A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded. That result is marked `isError` for the protocol only (a client that has the form refuses a successful answer without `structuredContent`): a result whose first text is that note is a success.
 
 ### Personal data
 

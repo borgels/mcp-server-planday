@@ -184,6 +184,31 @@ describe('shift_overview', () => {
     expect(fitsCatalogSchema(data)).toBe(true);
   });
 
+  it('stops reading names once every name the shifts refer to is found', async () => {
+    const people = Array.from({ length: 5_000 }, (_, i) => ({ id: i + 1, firstName: 'Person', lastName: String(i + 1) }));
+    const { options, fetchImpl } = planday({
+      ...NAMES,
+      'GET /hr/v1.0/employees': url => {
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        return { data: people.slice(offset, offset + 50), paging: { offset, limit: 50, total: people.length } };
+      },
+      'GET /scheduling/v1.0/shifts': pagedShifts(SHIFTS, 50),
+    });
+    const result = await testGateway(options).callTool('shift_overview', { from: '2026-11-20', to: '2026-11-22' });
+    const data = result.structuredContent as { complete: boolean; shifts: Array<{ employee: { name: string } | null }> };
+    expect(data.complete).toBe(true);
+    expect(data.shifts.map(row => row.employee?.name ?? null)).toEqual(['Person 8', 'Person 7', null]);
+    expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/hr/v1.0/employees')).length).toBe(1);
+  });
+
+  it('is not complete when the same shift comes on two pages', async () => {
+    const { options } = planday({ ...NAMES, 'GET /scheduling/v1.0/shifts': pagedShifts([SHIFTS[0], SHIFTS[1], SHIFTS[1]], 2) });
+    const result = await testGateway(options).callTool('shift_overview', { from: '2026-11-20', to: '2026-11-22' });
+    const data = result.structuredContent as { complete: boolean; totals: { shifts: number } };
+    expect(data.totals.shifts).toBe(2);
+    expect(data.complete).toBe(false);
+  });
+
   it('is not complete when Planday has more shifts than the most pages', async () => {
     const many = Array.from({ length: 2_001 }, (_, i) => shift(1_000 + i, { employeeId: null, date: '2026-11-20', startTime: '08:00', endTime: '09:00' }));
     const { options, fetchImpl } = planday({ ...NAMES, 'GET /scheduling/v1.0/shifts': pagedShifts(many, 50) });
