@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0
+
+- New read tool `shift_overview` (`planday_shift_overview` on the MCP server): who works when between two dates
+  (at most 62 days), for "who is at work today?" and "which shifts are not taken?". Every shift with the names of
+  the employee (null for an open shift), department, employee group and position, start and end as ISO 8601 with the
+  portal's UTC offset (from the shift's time zone), local clock times, hours and Planday's status code, earliest
+  first; totals over the whole period (shifts, open shifts, drafts, employees, hours, open hours) and per day. Takes
+  the same filters as `list_shifts` and `limit` (default 50, at most 200) for the shifts listed; the totals always
+  cover every shift read. Reads every page of shifts (up to 2,000) and the names it needs; nothing is kept between
+  calls. `complete` is false when a page could not be read or the most pages were read.
+- The tool has a fixed output form: an `outputSchema` on the MCP server and in the gateway catalog
+  (`GatewayToolDefinition.outputSchema`), and its answer as `structuredContent` in that form. An answer that does not
+  fit goes on as text only, without structuredContent and behind a note that the call succeeded, on the MCP server
+  and on the gateway (which checks the final, redacted data). No other tool changes.
+
 ## 0.6.0
 
 - Two write tools for whoever keeps the staff list and the schedule:

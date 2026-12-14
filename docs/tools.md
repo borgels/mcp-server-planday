@@ -12,6 +12,7 @@ The write tools run only with `PLANDAY_ENABLE_WRITES=true` (or `policy.enableWri
 | `planday_list_employees` | Active employees, 50 at a time: name, job title, work e-mail and phone, departments, groups, hired date. Search by name or e-mail (no digits). |
 | `planday_get_employee` | One employee, with the same work fields. |
 | `planday_list_shifts` | Shifts between two dates (at most 62 days), filtered by department, employee, group or status. No wages. |
+| `planday_shift_overview` | Who works when, between two dates (at most 62 days): every shift with the names of the employee (none for an open shift), department, employee group and position, start and end with the portal's UTC offset, hours and status, earliest first; totals over the whole period (shifts, open shifts, drafts, employees, hours) and per day. Has a fixed output form (`outputSchema`, see below). No wages, comments or contact details. |
 | `planday_get_shift` | One shift. |
 | `planday_list_shift_types` | Shift types, without pay fields. |
 | `planday_list_positions` | Positions, without revenue fields. |
@@ -40,6 +41,17 @@ On the gateway only, three self-service tools act for the person a host verified
 | `request_my_absence` *(write)* | Ask for the person's own absence on one of their accounts or by type: Planday's draft is submitted for them and waits for a manager. Never approved here. |
 
 No tool publishes a schedule, changes or deletes a published shift, swaps shifts, punches in, changes an absence account, declines anything, sends a message, reads or sets a wage, invites, deactivates or deletes an employee, or gives anyone user rights or admin access. Creating and updating an employee sends only the work fields above, from a fixed list (`EMPLOYEE_WRITE_FIELDS` in `src/planday/resources.ts`): never the CPR number, bank account or birth date, a salary or wage field, the home address, security groups, user rights or a password, and the strict input schemas refuse any other field. The only deletion is of a draft shift. The client sends only the writes of the tools above (a fixed list in `src/planday/client.ts`).
+
+### Fixed output form
+
+`planday_shift_overview` declares an `outputSchema` (MCP) and returns its answer as `structuredContent` in that form; the gateway catalog has it as `outputSchema`. In short:
+
+- `period` `{ from, to }` (YYYY-MM-DD), `timeZone` (the portal's IANA zone from the shifts, or null) and `complete` (false when a page of shifts or names could not be read, or more than 2,000 shifts or the most pages of names were read).
+- `totals`: `shifts`, `openShifts` (nobody assigned), `draftShifts`, `employees` (different people), `hours` and `openHours`, over every shift read in the period, not only those listed.
+- `days`: every date in the period with `shifts`, `openShifts` and `hours`. A shift Planday dates outside the period counts in `totals` only.
+- `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `id`, `date`, `start` and `end` (ISO 8601 with offset, or null), `startTime` and `endTime` (local HH:MM), `hours` (decimal hours from start to end, breaks not subtracted), `employee`, `department`, `employeeGroup` and `position` (each `{ id, name }` or null; `employee` null means an open shift, a `name` null that it could not be read or that the employee is no longer active) and `status` (Planday's own code).
+
+A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded. That result is marked `isError` for the protocol only (a client that has the form refuses a successful answer without `structuredContent`): a result whose first text is that note is a success.
 
 ### Personal data
 
