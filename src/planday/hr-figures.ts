@@ -103,13 +103,19 @@ async function readStaff(client: UpstreamClient, since: string | undefined): Pro
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     const group = groupOf(row);
-    people.push(personOf(row, group === 'ask' ? null : group));
+    if (group === 'ask') ask.push(row);
+    else people.push(personOf(row, group));
   }
   for (const row of deactivated.rows) {
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     const end = day(row.deactivationDate);
-    if (since !== undefined && end !== undefined && end < since) continue;
+    // Deactivated without a last day: when they left cannot be told, so they are not counted and the figure is incomplete.
+    if (end === undefined) {
+      complete = false;
+      continue;
+    }
+    if (since !== undefined && end < since) continue;
     const group = groupOf(row);
     if (group === 'ask') ask.push(row);
     else people.push(personOf(row, group));
@@ -135,7 +141,7 @@ async function readStaff(client: UpstreamClient, since: string | undefined): Pro
   }
 
   const departments = new Map<number, string | null>();
-  for (const row of departmentRows.rows) departments.set(row.id, row.name?.trim() || null);
+  for (const row of departmentRows.rows) departments.set(row.id, row.name?.trim() || UNNAMED_DEPARTMENT);
   return { people, departments, complete };
 }
 
@@ -151,8 +157,8 @@ export function isMonth(value: unknown): value is string {
   return typeof value === 'string' && MONTH.test(value);
 }
 
-/** Today in UTC, YYYY-MM-DD. */
-export const today = (): string => new Date().toISOString().slice(0, 10);
+/** Today in Denmark, YYYY-MM-DD (the same day as the other servers' HR figures). */
+export const today = (): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen' }).format(new Date());
 
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
@@ -299,7 +305,7 @@ const lineFields = {
 const totalFields = {
   /** False when not every employee or department could be read: the figures may be off. */
   complete: z.boolean(),
-  /** True when the whole company is under five people: no figures, only the explanation. */
+  /** True when fewer than five people are counted: no figures, only the explanation. */
   tooSmall: z.boolean(),
   /** Why there are no figures, or what to know about them; null when there is nothing to add. */
   explanation: z.string().nullable(),
@@ -355,10 +361,13 @@ export type TurnoverByGroup = z.infer<z.ZodObject<typeof turnoverOutputShape>>;
 export type TenureByGroup = z.infer<z.ZodObject<typeof tenureOutputShape>>;
 
 const TOO_SMALL = `Fewer than ${MIN_GROUP} people in the whole company: no figures are given, so that no one person can be seen in them.`;
-const INCOMPLETE = 'Not every employee or department could be read from Planday, so the figures may be off.';
+const INCOMPLETE =
+  'Not every employee or department could be read from Planday (or a deactivated employee has no last day), so no figures are given.';
+const TOO_FEW_HIRE_DATES = `Fewer than ${MIN_GROUP} of the people employed have a hire date in Planday: no figures are given. Add the hire dates in Planday to get them.`;
 
 /** The names of the lines that are not one department, the same as in the other servers' HR figures. */
 export const NO_DEPARTMENT = 'No department';
+export const UNNAMED_DEPARTMENT = 'Unnamed department';
 export const OTHER_DEPARTMENTS = 'Other departments';
 
 function line<T, F>(group: Group<T>, fields: (tally: T, people: number) => F) {
@@ -430,15 +439,17 @@ export async function turnoverByGroup(client: UpstreamClient, input: { fromMonth
     };
   };
   const tooSmall = total.people < MIN_GROUP;
+  // No figures when the company is too small, or when not everything could be read (as in the other servers).
+  const none = tooSmall || !staff.complete;
   return {
     period: { fromMonth: months.fromMonth, toMonth: months.toMonth, from, to },
     complete: staff.complete,
     tooSmall,
     explanation: tooSmall ? TOO_SMALL : staff.complete ? null : INCOMPLETE,
     grouping: 'primaryDepartment',
-    withoutHireDate: tooSmall ? 0 : withoutHireDate,
-    total: tooSmall ? null : { ...line(total, fields), name: null, kind: 'company' as const },
-    groups: mergeSmallGroups(groups, add).map(group => line(group, fields)),
+    withoutHireDate: none ? 0 : withoutHireDate,
+    total: none ? null : { ...line(total, fields), name: null, kind: 'company' as const },
+    groups: none ? [] : mergeSmallGroups(groups, add).map(group => line(group, fields)),
   };
 }
 
@@ -473,14 +484,18 @@ export async function tenureByGroup(client: UpstreamClient, input: { asOfMonth?:
   const add = (a: TenureTally, b: TenureTally): TenureTally => ({ days: a.days + b.days });
   const fields = (tally: TenureTally, people: number) => ({ averageYears: people > 0 ? oneDecimal(tally.days / people / 365.25) : 0 });
   const tooSmall = total.people < MIN_GROUP;
+  // Enough people employed, but too few with a hire date: say so, with the count, rather than "too small".
+  const employed = total.people + withoutHireDate;
+  const fewHireDates = tooSmall && employed >= MIN_GROUP && withoutHireDate > 0;
+  const none = tooSmall || !staff.complete;
   return {
     asOf,
     complete: staff.complete,
     tooSmall,
-    explanation: tooSmall ? TOO_SMALL : staff.complete ? null : INCOMPLETE,
+    explanation: fewHireDates ? TOO_FEW_HIRE_DATES : tooSmall ? TOO_SMALL : staff.complete ? null : INCOMPLETE,
     grouping: 'primaryDepartment',
-    withoutHireDate: tooSmall ? 0 : withoutHireDate,
-    total: tooSmall ? null : { ...line(total, fields), name: null, kind: 'company' as const },
-    groups: mergeSmallGroups(groups, add).map(group => line(group, fields)),
+    withoutHireDate: fewHireDates || !none ? withoutHireDate : 0,
+    total: none ? null : { ...line(total, fields), name: null, kind: 'company' as const },
+    groups: none ? [] : mergeSmallGroups(groups, add).map(group => line(group, fields)),
   };
 }

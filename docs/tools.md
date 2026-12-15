@@ -63,6 +63,8 @@ A value Planday did not give is null, never left out. An answer that does not fi
 | `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, one decimal | Today, or the last day of a month that has ended |
 
 - **At least five.** Every line covers at least five people. Smaller departments go into one line, "Other departments"; when that is under five too, it goes into the smallest department shown. A company under five gets no figure. There is no department or employee filter.
+- **Leaving day.** A leaver's last day is the deactivation date in Planday, which can be later than the last working day when staff are deactivated in a batch. The percent is for the period asked for, not per year.
+- **No figures when something is missing.** When not every employee or department could be read, or a deactivated employee has no last day, the answer says so and has no figures. When fewer than five employed people have a hire date, tenure says that, with the count.
 - **No sick leave figure.** Planday's API has no absence type for the employee's own sickness, so sick leave is not computed here.
 
 ### Personal data

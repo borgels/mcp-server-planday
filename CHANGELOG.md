@@ -15,6 +15,8 @@
   under five into the smallest department shown; a company under five gets no figure. No department or employee
   filter, and never a name, an employee id, a date for one person or a deactivation reason. The definitions and line
   names are the same as in the other servers' HR figures.
+- No figures when not everything could be read or a deactivated employee has no last day; tenure says when fewer
+  than five employed people have a hire date. "Today" is the date in Denmark.
 - No sick leave figure: Planday's API has no absence type for the employee's own sickness.
 
 ## 0.7.0

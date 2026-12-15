@@ -251,9 +251,17 @@ describe('turnover_by_group', () => {
 
   it('is incomplete when the primary department of a leaver could not be read', async () => {
     const { gw } = staff(active, deactivated, { 'GET /hr/v1.0/employees/{id}': () => Response.json({ title: 'Server error' }, { status: 500 }) });
-    const data = (await gw.callTool('turnover_by_group', {})).structuredContent as { complete: boolean; explanation: string | null };
+    const data = (await gw.callTool('turnover_by_group', {})).structuredContent as Record<string, unknown>;
     expect(data.complete).toBe(false);
     expect(data.explanation).toMatch(/could be read/);
+    // Incomplete gives no figures, as in the other servers.
+    expect(data).toMatchObject({ total: null, groups: [] });
+  });
+
+  it('gives no figures when a deactivated employee has no last day', async () => {
+    const { gw } = staff(active, [...deactivated, person({ departments: [1], hiredDate: '2022-01-01' })], details);
+    const data = (await gw.callTool('turnover_by_group', {})).structuredContent as Record<string, unknown>;
+    expect(data).toMatchObject({ complete: false, total: null, groups: [] });
   });
 });
 
@@ -314,6 +322,17 @@ describe('tenure_by_group', () => {
     expect(refused.isError).toBe(true);
     expect(texts(refused).join(' ')).toMatch(/has ended/);
     expect((await gw.callTool('tenure_by_group', { departmentId: 1 })).isError).toBe(true);
+  });
+});
+
+describe('tenure_by_group without hire dates', () => {
+  it('says that too few have a hire date, with the count, instead of "too small"', async () => {
+    const withDate = Array.from({ length: 3 }, () => person({ primaryDepartmentId: 1, departments: [1], hiredDate: '2020-01-01' }));
+    const without = Array.from({ length: 4 }, () => person({ primaryDepartmentId: 1, departments: [1], hiredDate: null }));
+    const { gw } = staff([...withDate, ...without], []);
+    const data = (await gw.callTool('tenure_by_group', {})).structuredContent as Record<string, unknown>;
+    expect(data).toMatchObject({ tooSmall: true, total: null, groups: [], withoutHireDate: 4 });
+    expect(data.explanation).toMatch(/hire date/);
   });
 });
 
