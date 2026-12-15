@@ -53,6 +53,18 @@ No tool publishes a schedule, changes or deletes a published shift, swaps shifts
 
 A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded. That result is marked `isError` for the protocol only (a client that has the form refuses a successful answer without `structuredContent`): a result whose first text is that note is a success.
 
+### HR figures
+
+`planday_turnover_by_group` and `planday_tenure_by_group` give one figure each per primary department, with one fixed definition and a fixed output form. The server reads the employees, keeps only their dates and departments while it computes, and passes on only the groups: never a name, an employee id, a date for one person or the reason for a deactivation. Nothing is kept between calls.
+
+| Tool | Definition | Period |
+|---|---|---|
+| `planday_turnover_by_group` | People whose employment ended (their deactivation date, whatever the reason) ÷ ((employed on the first day + on the last day) ÷ 2) × 100, also the leavers and leavers within their first year | Whole calendar months that have ended, default the last twelve, at most 36 |
+| `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, one decimal | Today, or the last day of a month that has ended |
+
+- **At least five.** Every line covers at least five people. Smaller departments go into one line, "Other departments"; when that is under five too, it goes into the smallest department shown. A company under five gets no figure. There is no department or employee filter.
+- **No sick leave figure.** Planday's API has no absence type for the employee's own sickness, so sick leave is not computed here.
+
 ### Personal data
 
 Planday holds an employee's CPR number (`ssn`), bank account and birth date as "special" fields that the API returns only when the request asks for them with the `special` parameter; this server never sends that parameter. The salary identifier, address and gender are ordinary fields that come with every employee. What protects all of them is the schema: every answer is parsed with a schema per resource that drops every field it does not name, and none of these is named, so they are left out even when a portal returns them. The employee search refuses digits, because Planday also matches the search text against the CPR number and the salary identifier. Shift wages (`defaultWage`), shift type pay fields and position revenue fields are left out the same way. The audit log keeps ids, dates and times, never a name, a search or a comment.

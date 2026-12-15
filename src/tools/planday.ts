@@ -57,6 +57,16 @@ import {
   validatePolicyConfig,
 } from '../planday/policy.js';
 import { OVERVIEW_DEFAULT_LIMIT, OVERVIEW_MAX_LIMIT, shiftOverview, shiftOverviewOutputShape } from '../planday/overview.js';
+import {
+  MAX_TURNOVER_MONTHS,
+  MIN_GROUP,
+  tenureByGroup,
+  tenureOutputShape,
+  tenureRefusal,
+  turnoverByGroup,
+  turnoverMonths,
+  turnoverOutputShape,
+} from '../planday/hr-figures.js';
 import { daysBetween, isIsoDate, isLocalDateTime, isRecordId, isTime, TIME_PATTERN } from '../planday/values.js';
 
 type ToolAnnotations = typeof READ_TOOL_ANNOTATIONS | typeof WRITE_TOOL_ANNOTATIONS;
@@ -205,6 +215,10 @@ const timeSchema = z.string().trim().regex(TIME_PATTERN, 'must be a time written
 const dateTimeSchema = z.string().trim().refine(isLocalDateTime, 'must be a local date and time written YYYY-MM-DDTHH:MM');
 /** At most this many days of absence in one registration, both dates included. */
 const MAX_ABSENCE_DAYS = 366;
+const monthSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'must be a month written YYYY-MM');
 const pageShape = (max: number) => ({
   offset: z.number().int().min(0).max(1_000_000).optional().describe('Skip this many records (default 0).'),
   limit: z.number().int().min(1).max(max).optional().describe(`Records per page (default 50, at most ${max}).`),
@@ -387,6 +401,52 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     ],
     check: period,
     handler: async (client, input) => shiftOverview(client, input),
+  }),
+  defineTool({
+    name: 'planday_turnover_by_group',
+    title: 'Staff turnover by department (Planday)',
+    description:
+      `Staff turnover in percent per department, for whole calendar months that have ended (default: the last twelve; at most ${MAX_TURNOVER_MONTHS}). Definition: people whose employment ended in the period (their last day in Planday, whatever the reason; the reason is not read) divided by the average number employed ((employed on the first day + employed on the last day) / 2), times 100. A move between departments is not a leaver. Each person counts once, in their primary department (or "No department"). Also the number of leavers and how many of them left within their first year. Only groups of at least ${MIN_GROUP} people employed at some time in the period: smaller ones are merged into "Other departments", or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figures are given too. No names, ids or dates of any person. A part of a month gives no figures.`,
+    inputShape: {
+      fromMonth: monthSchema.optional().describe('First month, YYYY-MM (default: eleven months before toMonth).'),
+      toMonth: monthSchema.optional().describe('Last month, YYYY-MM, a month that has ended (default: the last one).'),
+    },
+    outputShape: turnoverOutputShape,
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Staff turnover by department.',
+    upstream: [
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/deactivated' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/{employeeId}' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/departments' },
+    ],
+    check: input => {
+      const months = turnoverMonths(input);
+      return typeof months === 'string' ? months : undefined;
+    },
+    handler: async (client, input) => turnoverByGroup(client, input),
+  }),
+  defineTool({
+    name: 'planday_tenure_by_group',
+    title: 'Length of service by department (Planday)',
+    description:
+      `Average length of service in years (one decimal) per department, on a cut-off day: today (default) or the last day of a month that has ended. Definition: the average time from the hire date of the current employment to the cut-off day, for the people employed on that day. People without a hire date in Planday are left out and counted. Each person counts once, in their primary department (or "No department"). Only groups of at least ${MIN_GROUP} people: smaller ones are merged into "Other departments", or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figure is given too. No names, ids or dates of any person.`,
+    inputShape: {
+      asOfMonth: monthSchema.optional().describe('Count on the last day of this month, YYYY-MM, a month that has ended (default: today).'),
+    },
+    outputShape: tenureOutputShape,
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Length of service by department.',
+    upstream: [
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/deactivated' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employees/{employeeId}' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/departments' },
+    ],
+    check: tenureRefusal,
+    handler: async (client, input) => tenureByGroup(client, input),
   }),
   defineTool({
     name: 'planday_get_shift',

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0
+
+- Two new read tools for HR figures per primary department, each with one fixed definition and a fixed output form
+  (`outputSchema` and `structuredContent`):
+  - `turnover_by_group` (`planday_turnover_by_group`): people whose employment ended in the period (the deactivation
+    date, whatever the reason; the reason is not read) divided by ((employed on the first day + employed on the last
+    day) / 2), times 100, one decimal, for whole calendar months that have ended (default the last twelve, at most
+    36); also the leavers and how many left within their first year.
+  - `tenure_by_group` (`planday_tenure_by_group`): the average years from the hire date to today or the last day of a
+    month that has ended, one decimal, for those employed on that day; people without a hire date are left out and
+    counted.
+- Every line covers at least five people: smaller departments are merged into "Other departments", and that line
+  under five into the smallest department shown; a company under five gets no figure. No department or employee
+  filter, and never a name, an employee id, a date for one person or a deactivation reason. The definitions and line
+  names are the same as in the other servers' HR figures.
+- No sick leave figure: Planday's API has no absence type for the employee's own sickness.
+
 ## 0.7.0
 
 - New read tool `shift_overview` (`planday_shift_overview` on the MCP server): who works when between two dates
