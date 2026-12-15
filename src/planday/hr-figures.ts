@@ -190,7 +190,7 @@ export type PeriodKind = 'month' | 'quarter' | 'year';
 
 export const PERIOD_CHOICES =
   'Choose one whole calendar month (fromMonth and toMonth the same, or only one of them), one calendar quarter ' +
-  '(fromMonth 2026-01, -04, -07 or -10 and toMonth two months later) or one calendar year (2026-01 to 2026-12), that has ended.';
+  '(fromMonth 2025-01, -04, -07 or -10 and toMonth two months later) or one calendar year (2025-01 to 2025-12), that has ended.';
 
 /** The kind of a span of months, or undefined when it is not one whole month, quarter or year. */
 export function periodKind(fromMonth: string, toMonth: string): PeriodKind | undefined {
@@ -373,7 +373,7 @@ const tenureLine = z.strictObject({
   ...lineFields,
   /** People employed on the cut-off day with a hire date. */
   people: count,
-  /** Average years from the hire date to the cut-off day, one decimal. */
+  /** Average years from the hire date to the cut-off day, in whole years. */
   averageYears: z.number().min(0),
 });
 
@@ -509,7 +509,9 @@ export async function tenureByGroup(client: UpstreamClient, input: { asOfMonth?:
   for (const person of staff.people) if (person.hired === undefined && employedOn(person, asOf)) withoutHireDate += 1;
 
   const add = (a: TenureTally, b: TenureTally): TenureTally => ({ days: a.days + b.days });
-  const fields = (tally: TenureTally, people: number) => ({ averageYears: people > 0 ? oneDecimal(tally.days / people / 365.25) : 0 });
+  // Whole years, so the answers at two month-ends cannot be subtracted to give the length of service of one person who
+  // came or left (with one decimal they could, to about half a year).
+  const fields = (tally: TenureTally, people: number) => ({ averageYears: people > 0 ? Math.round(tally.days / people / 365.25) : 0 });
   const tooSmall = total.people < MIN_GROUP;
   // Enough people employed, but too few with a hire date: say so, with the count, rather than "too small".
   const employed = total.people + withoutHireDate;

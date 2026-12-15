@@ -60,7 +60,7 @@ A value Planday did not give is null, never left out. An answer that does not fi
 | Tool | Definition | Period |
 |---|---|---|
 | `planday_turnover_by_group` | People whose employment ended (their deactivation date, whatever the reason) ÷ ((employed on the first day + on the last day) ÷ 2) × 100, also the leavers and leavers within their first year | One calendar month, quarter or year that has ended, default the last whole calendar year |
-| `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, one decimal | The last day of a month that has ended, default the last whole month |
+| `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, in whole years | The last day of a month that has ended, default the last whole month |
 
 - **At least five.** Every line covers at least five people. Smaller departments go into one line of `kind` `other`; when that is under five too, it goes into the smallest department shown. A company under five gets no figure. There is no department or employee filter.
 - **Leaving day.** A leaver's last day is the deactivation date in Planday, which can be later than the last working day when staff are deactivated in a batch. The percent is for the period asked for, not per year.

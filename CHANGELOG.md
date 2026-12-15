@@ -4,11 +4,12 @@
 
 - HR figures for fixed periods only: `turnover_by_group` takes one whole calendar month (`fromMonth` and `toMonth` the
   same, or only one of them), one calendar quarter (`2026-07` to `2026-09`) or one calendar year (`2026-01` to
-  `2026-12`) that has ended, and refuses any other span with a short message listing the choices. So two answers can
-  no longer be subtracted to give a part of a period. `period` now has `kind` (month, quarter or year). The default
+  `2026-12`) that has ended, and refuses any other span with a short message listing the choices. So no answer is finer than
+  one whole month, and two answers can no longer be subtracted to give a part of a period. `period` now has `kind` (month, quarter or year). The default
   is the last whole calendar year (was the last twelve months).
 - `tenure_by_group` counts on the last day of a month that has ended only; the default is the end of the last whole
-  month (was today).
+  month (was today). The average is in whole years (was one decimal), so the answers at two month-ends cannot be
+  subtracted to give the length of service of one person who came or left.
 - Lines that are not one department have `name` null and only their neutral `kind` (`noDepartment`, `other`), and a
   department without a name has `name` null, in place of the English names "No department", "Other departments" and
   "Unnamed department".

@@ -295,11 +295,11 @@ describe('tenure_by_group', () => {
       grouping: 'primaryDepartment',
       withoutHireDate: 1,
       // 10 people: kitchen 10, 9, 8, 7, 6 years; bar 1, 1, 1; loose 2, 3. Sum 48.
-      total: { name: null, departmentId: null, kind: 'company', mergedGroups: 0, people: 10, averageYears: 4.8 },
+      total: { name: null, departmentId: null, kind: 'company', mergedGroups: 0, people: 10, averageYears: 5 },
       groups: [
         { name: 'Køkken Nord', departmentId: 1, kind: 'department', mergedGroups: 0, people: 5, averageYears: 8 },
         // Bar Syd (3), no department (1) and Lager (1) together: 1, 1, 1, 2, 3 years.
-        { name: null, departmentId: null, kind: 'other', mergedGroups: 3, people: 5, averageYears: 1.6 },
+        { name: null, departmentId: null, kind: 'other', mergedGroups: 3, people: 5, averageYears: 2 },
       ],
     });
     expectNoPersonalData(result, all);
@@ -314,9 +314,9 @@ describe('tenure_by_group', () => {
       total: { people: number; averageYears: number };
     };
     expect(data.asOf).toBe('2026-10-31');
-    // Kitchen on 2026-10-31: 9.9, 8.9, 7.9, 6.9 and 5.9 years, and the one who left in November 5.9: 7.5 on average.
+    // Kitchen on 2026-10-31: 9.9, 8.9, 7.9, 6.9 and 5.9 years, and the one who left in November 5.9: 7.5 on average, 8 in whole years.
     expect(data.total.people).toBe(6);
-    expect(data.total.averageYears).toBe(7.5);
+    expect(data.total.averageYears).toBe(8);
   });
 
   it('gives no figures for one group under five, and refuses a month that has not ended', async () => {
@@ -327,6 +327,29 @@ describe('tenure_by_group', () => {
     expect(refused.isError).toBe(true);
     expect(texts(refused).join(' ')).toMatch(/has ended/);
     expect((await gw.callTool('tenure_by_group', { departmentId: 1 })).isError).toBe(true);
+  });
+});
+
+describe('fixed periods', () => {
+  it('takes a whole year asked for, and knows the last whole year in January', async () => {
+    const people = Array.from({ length: 6 }, () => person({ primaryDepartmentId: 1, departments: [1], hiredDate: '2019-03-01' }));
+    const { gw } = staff(people, []);
+    const year = (await gw.callTool('turnover_by_group', { fromMonth: '2024-01', toMonth: '2024-12' })).structuredContent as { period: Record<string, string> };
+    expect(year.period).toMatchObject({ kind: 'year', from: '2024-01-01', to: '2024-12-31' });
+    vi.setSystemTime(new Date('2027-01-10T10:00:00Z'));
+    const january = (await gw.callTool('turnover_by_group', {})).structuredContent as { period: Record<string, string> };
+    expect(january.period).toMatchObject({ kind: 'year', fromMonth: '2026-01', toMonth: '2026-12' });
+  });
+});
+
+describe('tenure_by_group rounding', () => {
+  it('gives whole years, in the lines and the total', async () => {
+    const twenty = Array.from({ length: 20 }, (_, index) => person({ primaryDepartmentId: 1 + (index % 2), departments: [1 + (index % 2)], hiredDate: '2019-03-01' }));
+    const { gw } = staff(twenty, []);
+    const data = (await gw.callTool('tenure_by_group', {})).structuredContent as { total: { averageYears: number }; groups: Array<{ averageYears: number }> };
+    // 2019-03-01 to 2026-11-30: 7.75 years.
+    expect(data.total.averageYears).toBe(8);
+    for (const group of data.groups) expect(group.averageYears).toBe(8);
   });
 });
 
