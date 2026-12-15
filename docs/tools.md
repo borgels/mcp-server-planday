@@ -59,12 +59,14 @@ A value Planday did not give is null, never left out. An answer that does not fi
 
 | Tool | Definition | Period |
 |---|---|---|
-| `planday_turnover_by_group` | People whose employment ended (their deactivation date, whatever the reason) ÷ ((employed on the first day + on the last day) ÷ 2) × 100, also the leavers and leavers within their first year | Whole calendar months that have ended, default the last twelve, at most 36 |
-| `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, one decimal | Today, or the last day of a month that has ended |
+| `planday_turnover_by_group` | People whose employment ended (their deactivation date, whatever the reason) ÷ ((employed on the first day + on the last day) ÷ 2) × 100, also the leavers and leavers within their first year | One calendar month, quarter or year that has ended, default the last whole calendar year |
+| `planday_tenure_by_group` | Average years from the hire date to the cut-off day for those employed on it, in whole years | The last day of a month that has ended, default the last whole month |
 
-- **At least five.** Every line covers at least five people. Smaller departments go into one line, "Other departments"; when that is under five too, it goes into the smallest department shown. A company under five gets no figure. There is no department or employee filter.
+- **At least five.** Every line covers at least five people. Smaller departments go into one line of `kind` `other`; when that is under five too, it goes into the smallest department shown. A company under five gets no figure. There is no department or employee filter.
 - **Leaving day.** A leaver's last day is the deactivation date in Planday, which can be later than the last working day when staff are deactivated in a batch. The percent is for the period asked for, not per year.
 - **No figures when something is missing.** When not every employee or department could be read, or a deactivated employee has no last day, the answer says so and has no figures. When fewer than five employed people have a hire date, tenure says that, with the count.
+- **Fixed periods.** Only one whole calendar month (`fromMonth` and `toMonth` the same, or only one of them), one calendar quarter or one calendar year that has ended; any other span is refused with the choices, so two answers cannot be subtracted to show a part of a period.
+- **Neutral line kinds.** Lines that are not one department have `kind` `noDepartment` or `other` and `name` null, with no English text; a department without a name also has `name` null.
 - **No sick leave figure.** Planday's API has no absence type for the employee's own sickness, so sick leave is not computed here.
 
 ### Personal data

@@ -58,8 +58,8 @@ import {
 } from '../planday/policy.js';
 import { OVERVIEW_DEFAULT_LIMIT, OVERVIEW_MAX_LIMIT, shiftOverview, shiftOverviewOutputShape } from '../planday/overview.js';
 import {
-  MAX_TURNOVER_MONTHS,
   MIN_GROUP,
+  PERIOD_CHOICES,
   tenureByGroup,
   tenureOutputShape,
   tenureRefusal,
@@ -406,10 +406,10 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     name: 'planday_turnover_by_group',
     title: 'Staff turnover by department (Planday)',
     description:
-      `Staff turnover in percent per department, for whole calendar months that have ended (default: the last twelve; at most ${MAX_TURNOVER_MONTHS}). Definition: people whose employment ended in the period (the deactivation date in Planday, which may be later than the last working day if staff are deactivated in a batch; whatever the reason, and the reason is not read) divided by the average number employed ((employed on the first day + employed on the last day) / 2), times 100. A move between departments is not a leaver. Each person counts once, in their primary department (or "No department"). Also the number of leavers and how many of them left within their first year. Only groups of at least ${MIN_GROUP} people employed at some time in the period: smaller ones are merged into "Other departments", or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figures are given too. No names, ids or dates of any person. The percent is for the period asked for, not per year. A part of a month gives no figures, nor does an answer where not every employee could be read.`,
+      `Staff turnover in percent per department, for one calendar month, quarter or year that has ended (default: the last whole calendar year). ${PERIOD_CHOICES} Definition: people whose employment ended in the period (the deactivation date in Planday, which may be later than the last working day if staff are deactivated in a batch; whatever the reason, and the reason is not read) divided by the average number employed ((employed on the first day + employed on the last day) / 2), times 100. A move between departments is not a leaver. Each person counts once, in their primary department (or the line of kind noDepartment). Also the number of leavers and how many of them left within their first year. Only groups of at least ${MIN_GROUP} people employed at some time in the period: smaller ones are merged into one line of kind other, or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figures are given too. No names, ids or dates of any person. The percent is for the period asked for, not per year. Any other span gives no figures, nor does an answer where not every employee could be read. Lines that are not one department have a kind and no name.`,
     inputShape: {
-      fromMonth: monthSchema.optional().describe('First month, YYYY-MM (default: eleven months before toMonth).'),
-      toMonth: monthSchema.optional().describe('Last month, YYYY-MM, a month that has ended (default: the last one).'),
+      fromMonth: monthSchema.optional().describe('First month, YYYY-MM: one month, the first month of a quarter, or January (default: the last whole calendar year).'),
+      toMonth: monthSchema.optional().describe('Last month, YYYY-MM, that has ended: the same month, the last month of the quarter, or December.'),
     },
     outputShape: turnoverOutputShape,
     annotations: READ_TOOL_ANNOTATIONS,
@@ -431,9 +431,9 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     name: 'planday_tenure_by_group',
     title: 'Length of service by department (Planday)',
     description:
-      `Average length of service in years (one decimal) per department, on a cut-off day: today (default) or the last day of a month that has ended. Definition: the average time from the hire date of the current employment to the cut-off day, for the people employed on that day. People without a hire date in Planday are left out and counted; if fewer than five have one, the answer says so and gives no figures. Each person counts once, in their primary department (or "No department"). Only groups of at least ${MIN_GROUP} people: smaller ones are merged into "Other departments", or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figure is given too. No names, ids or dates of any person.`,
+      `Average length of service in years per department (in whole years, so two answers cannot be subtracted to give one person's length of service), on a cut-off day: the last day of a month that has ended (default the last whole month), never another day. Definition: the average time from the hire date of the current employment to the cut-off day, for the people employed on that day. People without a hire date in Planday are left out and counted; if fewer than five have one, the answer says so and gives no figures. Each person counts once, in their primary department (or the line of kind noDepartment). Only groups of at least ${MIN_GROUP} people: smaller ones are merged into one line of kind other, or, if that is under ${MIN_GROUP} too, into the smallest group shown; under ${MIN_GROUP} in the whole company gives no figures. The whole company's figure is given too. No names, ids or dates of any person.`,
     inputShape: {
-      asOfMonth: monthSchema.optional().describe('Count on the last day of this month, YYYY-MM, a month that has ended (default: today).'),
+      asOfMonth: monthSchema.optional().describe('Count on the last day of this month, YYYY-MM, a month that has ended (default: the last whole month).'),
     },
     outputShape: tenureOutputShape,
     annotations: READ_TOOL_ANNOTATIONS,
