@@ -17,6 +17,11 @@ The answers below are shortened. The company, people and numbers are made up.
 
 Uses `planday_list_departments` and `planday_shift_overview` (names, times and totals for the period in one call).
 
+**"How many have left in the past year, per department, and how long have people been here?"**
+> Kitchen 18.2 % and Front of house 9.5 % over the last twelve months, 4 of the 7 leavers in their first year. Average length of service: 3.4 years.
+
+Uses `planday_turnover_by_group` and `planday_tenure_by_group`. Only groups of at least five people, never a person.
+
 **"Which shift requests are waiting, and approve Sofie's for Sunday evening."**
 > 3 requests are waiting. Sofie now has Sunday 16–22; the shift was read back to confirm.
 
