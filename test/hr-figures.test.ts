@@ -94,17 +94,17 @@ function expectNoPersonalData(result: unknown, people: Array<Record<string, unkn
 }
 
 describe('turnover_by_group', () => {
-  // Køkken Nord: 6 active from 2019 + 2 who left in 2026 (one within the first year). Bar Syd: 5 active.
+  // Køkken Nord: 6 active from 2019 + 2 who left in 2025 (one within the first year). Bar Syd: 5 active.
   // Lager: 2 active; Kontor: 1 active and 1 leaver with two departments (primary read on its own: Kontor).
   const kitchen = Array.from({ length: 6 }, () => person({ primaryDepartmentId: 1, departments: [1], hiredDate: '2019-03-01' }));
   const bar = Array.from({ length: 5 }, () => person({ primaryDepartmentId: 2, departments: [2, 1], hiredDate: '2024-06-15' }));
-  const store = Array.from({ length: 2 }, () => person({ primaryDepartmentId: 3, departments: [3], hiredDate: '2025-02-01' }));
+  const store = Array.from({ length: 2 }, () => person({ primaryDepartmentId: 3, departments: [3], hiredDate: '2024-02-01' }));
   const office = [person({ primaryDepartmentId: 4, departments: [4], hiredDate: '2018-08-01' })];
   const leftKitchen = [
-    person({ departments: [1], hiredDate: '2026-01-10', deactivationDate: '2026-09-30', deactivationReason: 'Fik andet arbejde', terminationTypeName: 'Resigned' }),
-    person({ departments: [1], hiredDate: '2020-04-01', deactivationDate: '2026-05-31', deactivationReason: 'Flyttede' }),
+    person({ departments: [1], hiredDate: '2025-01-10', deactivationDate: '2025-09-30', deactivationReason: 'Fik andet arbejde', terminationTypeName: 'Resigned' }),
+    person({ departments: [1], hiredDate: '2020-04-01', deactivationDate: '2025-05-31', deactivationReason: 'Flyttede' }),
   ];
-  const leftOffice = person({ departments: [3, 4], hiredDate: '2021-09-01', deactivationDate: '2026-02-28' });
+  const leftOffice = person({ departments: [3, 4], hiredDate: '2021-09-01', deactivationDate: '2025-02-28' });
   /** Left before the period: not counted. */
   const leftLongAgo = person({ departments: [2], hiredDate: '2015-01-01', deactivationDate: '2024-05-31' });
   const active = [...kitchen, ...bar, ...store, ...office];
@@ -117,14 +117,14 @@ describe('turnover_by_group', () => {
     },
   };
 
-  it('gives the turnover per primary department for the last twelve whole months, small groups merged', async () => {
+  it('gives the turnover per primary department for the last whole calendar year by default, small groups merged', async () => {
     const { gw, fetchImpl } = staff(active, deactivated, details);
     const result = await gw.callTool('turnover_by_group', {});
     expect(result.isError, texts(result).join(' ')).toBeUndefined();
     const data = result.structuredContent as Record<string, unknown>;
     expect(fitsTurnover(data), JSON.stringify(fitsTurnover.errors)).toBe(true);
     expect(data).toEqual({
-      period: { fromMonth: '2025-12', toMonth: '2026-11', from: '2025-12-01', to: '2026-11-30' },
+      period: { fromMonth: '2025-01', toMonth: '2025-12', from: '2025-01-01', to: '2025-12-31', kind: 'year' },
       complete: true,
       tooSmall: false,
       explanation: null,
@@ -180,17 +180,21 @@ describe('turnover_by_group', () => {
     expect(paths.filter(path => /\/employees\/\d+$/.test(path))).toEqual([`/hr/v1.0/employees/${leftOffice.id}`]);
   });
 
-  it('takes the months asked for', async () => {
-    // February to May 2026: the office leaver (February) and one kitchen leaver (May).
+  it('takes a quarter or a month asked for', async () => {
+    // The first quarter of 2025: the office leaver (February) only.
     const { gw } = staff(active, deactivated, details);
-    const data = (await gw.callTool('turnover_by_group', { fromMonth: '2026-02', toMonth: '2026-05' })).structuredContent as {
-      groups: Array<{ name: string | null; kind: string; people: number; mergedGroups: number; leavers: number }>;
+    const data = (await gw.callTool('turnover_by_group', { fromMonth: '2025-01', toMonth: '2025-03' })).structuredContent as {
+      period: { kind: string };
+      total: { leavers: number };
+      groups: Array<{ people: number }>;
     };
-    expect(data.groups.map(group => [group.name, group.kind, group.people, group.mergedGroups, group.leavers])).toEqual([
-      ['Bar Syd', 'department', 9, 2, 1],
-      ['Køkken Nord', 'department', 8, 0, 1],
-    ]);
+    expect(data.period.kind).toBe('quarter');
+    expect(data.total.leavers).toBe(1);
     for (const group of data.groups) expect(group.people).toBeGreaterThanOrEqual(5);
+    // Only one of the months: that month (May 2025, one kitchen leaver).
+    const may = (await gw.callTool('turnover_by_group', { toMonth: '2025-05' })).structuredContent as { period: { kind: string; from: string; to: string }; total: { leavers: number } };
+    expect(may.period).toMatchObject({ kind: 'month', from: '2025-05-01', to: '2025-05-31' });
+    expect(may.total.leavers).toBe(1);
   });
 
   it('shows "other departments" as its own line when it has five or more', async () => {
@@ -220,7 +224,7 @@ describe('turnover_by_group', () => {
 
   it('counts people without a hire date from the day their profile was created, and says how many', async () => {
     const noHire = Array.from({ length: 5 }, (_, index) =>
-      person({ primaryDepartmentId: 2, departments: [2], hiredDate: null, dateTimeCreated: index === 0 ? '2026-07-01' : '2019-01-01' }),
+      person({ primaryDepartmentId: 2, departments: [2], hiredDate: null, dateTimeCreated: index === 0 ? '2025-07-01' : '2019-01-01' }),
     );
     const { gw } = staff(noHire, []);
     const data = (await gw.callTool('turnover_by_group', {})).structuredContent as {
@@ -231,12 +235,16 @@ describe('turnover_by_group', () => {
     expect(data.total).toMatchObject({ employedFirstDay: 4, employedLastDay: 5 });
   });
 
-  it('refuses a month that has not ended, months in the wrong order and too long a period', async () => {
+  it('refuses a period that has not ended and every span that is not a month, a quarter or a year', async () => {
     const { gw, fetchImpl } = staff(active, deactivated);
     for (const [input, text] of [
-      [{ toMonth: '2026-12' }, /whole calendar months that have ended/],
-      [{ fromMonth: '2026-06', toMonth: '2026-05' }, /after toMonth/],
-      [{ fromMonth: '2023-01', toMonth: '2026-11' }, /at most 36 months/],
+      [{ toMonth: '2026-12' }, /have ended/],
+      [{ fromMonth: '2026-10', toMonth: '2026-12' }, /have ended/],
+      [{ fromMonth: '2026-06', toMonth: '2026-05' }, /fixed periods only/],
+      [{ fromMonth: '2026-01', toMonth: '2026-02' }, /fixed periods only/],
+      [{ fromMonth: '2026-02', toMonth: '2026-04' }, /fixed periods only/],
+      [{ fromMonth: '2025-12', toMonth: '2026-11' }, /fixed periods only/],
+      [{ fromMonth: '2023-01', toMonth: '2026-11' }, /calendar quarter/],
     ] as const) {
       const result = await gw.callTool('turnover_by_group', input);
       expect(result.isError).toBe(true);
@@ -272,7 +280,7 @@ describe('tenure_by_group', () => {
   const noHire = person({ primaryDepartmentId: 1, departments: [1], hiredDate: null });
   const future = person({ primaryDepartmentId: 1, departments: [1], hiredDate: '2027-01-01' });
 
-  it('gives the average years from hire date to today per primary department', async () => {
+  it('gives the average years from hire date to the end of the last whole month per primary department', async () => {
     const all = [...kitchen, ...bar, ...loose, noHire, future];
     const { gw, fetchImpl } = staff(all, []);
     const result = await gw.callTool('tenure_by_group', {});
@@ -280,7 +288,7 @@ describe('tenure_by_group', () => {
     const data = result.structuredContent as Record<string, unknown>;
     expect(fitsTenure(data), JSON.stringify(fitsTenure.errors)).toBe(true);
     expect(data).toEqual({
-      asOf: '2026-12-15',
+      asOf: '2026-11-30',
       complete: true,
       tooSmall: false,
       explanation: null,
@@ -291,13 +299,10 @@ describe('tenure_by_group', () => {
       groups: [
         { name: 'Køkken Nord', departmentId: 1, kind: 'department', mergedGroups: 0, people: 5, averageYears: 8 },
         // Bar Syd (3), no department (1) and Lager (1) together: 1, 1, 1, 2, 3 years.
-        { name: 'Other departments', departmentId: null, kind: 'other', mergedGroups: 3, people: 5, averageYears: 1.6 },
+        { name: null, departmentId: null, kind: 'other', mergedGroups: 3, people: 5, averageYears: 1.6 },
       ],
     });
     expectNoPersonalData(result, all);
-    // Today: only the active employees are read.
-    const paths = (fetchImpl.mock.calls as unknown as Array<[string]>).map(([url]) => new URL(url).pathname);
-    expect(paths).not.toContain('/hr/v1.0/employees/deactivated');
   });
 
   it('counts on the last day of a month, with those who have left since', async () => {

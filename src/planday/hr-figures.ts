@@ -28,8 +28,6 @@ const MAX_DEPARTMENT_PAGES = 20;
 /** Deactivated employees in several departments whose primary department is read one by one, and how many at a time. */
 const MAX_DETAIL_READS = 200;
 const DETAIL_CONCURRENCY = 4;
-/** The longest turnover period, in months. */
-export const MAX_TURNOVER_MONTHS = 36;
 
 // ---------------------------------------------------------------------------
 // What is read from Planday: dates and departments only.
@@ -141,7 +139,7 @@ async function readStaff(client: UpstreamClient, since: string | undefined): Pro
   }
 
   const departments = new Map<number, string | null>();
-  for (const row of departmentRows.rows) departments.set(row.id, row.name?.trim() || UNNAMED_DEPARTMENT);
+  for (const row of departmentRows.rows) departments.set(row.id, row.name?.trim() || null);
   return { people, departments, complete };
 }
 
@@ -187,30 +185,61 @@ function anniversary(date: string): string {
 const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const oneDecimal = (value: number): number => Math.round(value * 10) / 10;
 
-/** The months a turnover question covers, after the defaults; or a refusal. */
-export function turnoverMonths(input: { fromMonth?: unknown; toMonth?: unknown }): { fromMonth: string; toMonth: string } | string {
-  const ended = lastWholeMonth();
-  const toMonth = isMonth(input.toMonth) ? input.toMonth : ended;
-  const fromMonth = isMonth(input.fromMonth) ? input.fromMonth : monthOf(monthIndex(toMonth) - 11);
-  if (monthIndex(toMonth) > monthIndex(ended)) {
-    return `Figures are only given for whole calendar months that have ended; the last one is ${ended}.`;
-  }
-  if (monthIndex(fromMonth) > monthIndex(toMonth)) return 'fromMonth is after toMonth.';
-  if (monthIndex(toMonth) - monthIndex(fromMonth) + 1 > MAX_TURNOVER_MONTHS) return `Ask for at most ${MAX_TURNOVER_MONTHS} months at a time.`;
-  return { fromMonth, toMonth };
+/** The periods a figure is given for: fixed ones only, so no two answers can be subtracted to show a smaller span. */
+export type PeriodKind = 'month' | 'quarter' | 'year';
+
+export const PERIOD_CHOICES =
+  'Choose one whole calendar month (fromMonth and toMonth the same, or only one of them), one calendar quarter ' +
+  '(fromMonth 2026-01, -04, -07 or -10 and toMonth two months later) or one calendar year (2026-01 to 2026-12), that has ended.';
+
+/** The kind of a span of months, or undefined when it is not one whole month, quarter or year. */
+export function periodKind(fromMonth: string, toMonth: string): PeriodKind | undefined {
+  const from = monthIndex(fromMonth);
+  const to = monthIndex(toMonth);
+  if (from === to) return 'month';
+  if (from % 3 === 0 && to === from + 2) return 'quarter';
+  if (from % 12 === 0 && to === from + 11) return 'year';
+  return undefined;
 }
 
-/** The cut-off day of a tenure question: today, or the last day of a month that has ended; or a refusal. */
+/** The last calendar year that has ended, as its first and last month. */
+function lastWholeYear(): { fromMonth: string; toMonth: string } {
+  const ended = monthIndex(lastWholeMonth());
+  const year = Math.floor((ended + 1) / 12) - 1;
+  return { fromMonth: `${year}-01`, toMonth: `${year}-12` };
+}
+
+/**
+ * The months a turnover question covers: one calendar month, quarter or year that has ended (default the last whole
+ * calendar year; only one of fromMonth and toMonth is that month); or a refusal with the choices.
+ */
+export function turnoverMonths(
+  input: { fromMonth?: unknown; toMonth?: unknown },
+): { fromMonth: string; toMonth: string; kind: PeriodKind } | string {
+  const ended = lastWholeMonth();
+  const given = { from: isMonth(input.fromMonth) ? input.fromMonth : undefined, to: isMonth(input.toMonth) ? input.toMonth : undefined };
+  const { fromMonth, toMonth } =
+    given.from === undefined && given.to === undefined
+      ? lastWholeYear()
+      : { fromMonth: (given.from ?? given.to) as string, toMonth: (given.to ?? given.from) as string };
+  const kind = periodKind(fromMonth, toMonth);
+  if (kind === undefined) return `Figures are given for fixed periods only. ${PERIOD_CHOICES}`;
+  if (monthIndex(toMonth) > monthIndex(ended)) {
+    return `Figures are only given for periods that have ended; the last whole month is ${ended}. ${PERIOD_CHOICES}`;
+  }
+  return { fromMonth, toMonth, kind };
+}
+
+/** The cut-off day of a tenure question: the last day of a month that has ended (default the last whole month). */
 export function tenureCutOff(input: { asOfMonth?: unknown }): string {
-  if (!isMonth(input.asOfMonth)) return today();
-  return lastDay(input.asOfMonth);
+  return lastDay(isMonth(input.asOfMonth) ? input.asOfMonth : lastWholeMonth());
 }
 
 export function tenureRefusal(input: { asOfMonth?: unknown }): string | undefined {
   if (!isMonth(input.asOfMonth)) return undefined;
   const ended = lastWholeMonth();
   return monthIndex(input.asOfMonth) > monthIndex(ended)
-    ? `asOfMonth must be a month that has ended (the last one is ${ended}); leave it out for today.`
+    ? `asOfMonth must be a month that has ended (the last one is ${ended}); leave it out for the end of the last whole month.`
     : undefined;
 }
 
@@ -293,7 +322,7 @@ const isoMonth = z.string().regex(/^\d{4}-\d{2}$/);
 const count = z.number().int().min(0);
 
 const lineFields = {
-  /** The department's name in Planday (null when it could not be read), "No department" or "Other departments". */
+  /** The department's name in Planday; null for the lines noDepartment and other, and for a department without a name. */
   name: z.string().nullable(),
   departmentId: recordId.nullable(),
   /** department: one primary department; noDepartment: people without one; other: the departments under five together; company: the whole company (total). */
@@ -329,7 +358,8 @@ const turnoverLine = z.strictObject({
 });
 
 export const turnoverOutputShape = {
-  period: z.strictObject({ fromMonth: isoMonth, toMonth: isoMonth, from: isoDate, to: isoDate }),
+  /** One calendar month, quarter or year. */
+  period: z.strictObject({ fromMonth: isoMonth, toMonth: isoMonth, from: isoDate, to: isoDate, kind: z.enum(['month', 'quarter', 'year']) }),
   ...totalFields,
   /** People in the period without a hire date in Planday: counted as employed from the day their profile was created. */
   withoutHireDate: count,
@@ -365,14 +395,11 @@ const INCOMPLETE =
   'Not every employee or department could be read from Planday (or a deactivated employee has no last day), so no figures are given.';
 const TOO_FEW_HIRE_DATES = `Fewer than ${MIN_GROUP} of the people employed have a hire date in Planday: no figures are given. Add the hire dates in Planday to get them.`;
 
-/** The names of the lines that are not one department, the same as in the other servers' HR figures. */
-export const NO_DEPARTMENT = 'No department';
-export const UNNAMED_DEPARTMENT = 'Unnamed department';
-export const OTHER_DEPARTMENTS = 'Other departments';
 
 function line<T, F>(group: Group<T>, fields: (tally: T, people: number) => F) {
   return {
-    name: group.kind === 'department' ? group.name : group.kind === 'noDepartment' ? NO_DEPARTMENT : OTHER_DEPARTMENTS,
+    // A neutral kind and no English name for the lines that are not one department: the host says them in its language.
+    name: group.kind === 'department' ? group.name : null,
     departmentId: group.kind === 'department' ? group.departmentId : null,
     kind: group.kind,
     mergedGroups: group.mergedGroups,
@@ -442,7 +469,7 @@ export async function turnoverByGroup(client: UpstreamClient, input: { fromMonth
   // No figures when the company is too small, or when not everything could be read (as in the other servers).
   const none = tooSmall || !staff.complete;
   return {
-    period: { fromMonth: months.fromMonth, toMonth: months.toMonth, from, to },
+    period: { fromMonth: months.fromMonth, toMonth: months.toMonth, from, to, kind: months.kind },
     complete: staff.complete,
     tooSmall,
     explanation: tooSmall ? TOO_SMALL : staff.complete ? null : INCOMPLETE,
@@ -464,8 +491,8 @@ export async function tenureByGroup(client: UpstreamClient, input: { asOfMonth?:
   const refusal = tenureRefusal(input);
   if (refusal) throw new Error(refusal);
   const asOf = tenureCutOff(input);
-  // Today: the active employees are everyone employed. A month-end in the past: also those who have left since.
-  const staff = await readStaff(client, asOf === today() ? undefined : asOf);
+  // A month-end in the past: the active employees and those who have left since.
+  const staff = await readStaff(client, asOf);
 
   let withoutHireDate = 0;
   const { groups, total } = groupsOf<TenureTally>(
