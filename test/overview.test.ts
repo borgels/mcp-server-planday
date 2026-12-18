@@ -277,9 +277,9 @@ describe('shift times', () => {
 });
 
 describe('the fixed form on the MCP server and in the catalog', () => {
-  it('declares outputSchema for shift_overview and the HR figures only, on the MCP server and in the catalog', async () => {
+  it('declares outputSchema for the shift overview, the shift summary and the HR figures only, on the MCP server and in the catalog', async () => {
     const withForm = plandayToolCatalog.filter(entry => entry.outputSchema !== undefined).map(entry => entry.name);
-    expect([...withForm].sort()).toEqual(['shift_overview', 'tenure_by_group', 'turnover_by_group']);
+    expect([...withForm].sort()).toEqual(['shift_overview', 'shift_summary', 'tenure_by_group', 'turnover_by_group']);
     expect(plandayGatewayTools.find(tool => tool.name === 'shift_overview')!.outputSchema).toEqual(
       plandayToolCatalog.find(entry => entry.name === 'shift_overview')!.outputSchema,
     );
@@ -290,7 +290,7 @@ describe('the fixed form on the MCP server and in the catalog', () => {
     const mcpClient = new Client({ name: 'test', version: '0.0.0' });
     await Promise.all([server.connect(serverTransport), mcpClient.connect(clientTransport)]);
     const { tools } = await mcpClient.listTools();
-    expect(tools.filter(tool => tool.outputSchema).map(tool => tool.name).sort()).toEqual(['planday_shift_overview', 'planday_tenure_by_group', 'planday_turnover_by_group']);
+    expect(tools.filter(tool => tool.outputSchema).map(tool => tool.name).sort()).toEqual(['planday_shift_overview', 'planday_shift_summary', 'planday_tenure_by_group', 'planday_turnover_by_group']);
 
     // The SDK's client checks structuredContent against the declared outputSchema.
     const result = await mcpClient.callTool({ name: 'planday_shift_overview', arguments: { from: '2026-11-20', to: '2026-11-22' } });

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New read tool `shift_summary` (`planday_shift_summary` on the MCP server): how the schedule is set up between two
+  dates (at most 62 days), without anyone in it, for a role that may see the schedule but not who works when. Every
+  shift with date, start and end (ISO 8601 with the portal's UTC offset, and local clock times), hours, department,
+  employee group, position, shift type, Planday's status code and `filled` (whether someone has it), earliest first;
+  totals over the whole period (shifts, open shifts, drafts, hours, open hours), per day and per department on each
+  day. Filters: department, employee group and status; `limit` (default 50, at most 200) for the shifts listed.
+- Never passed on: the employee, the employee id or name, the comment, the shift id, breaks, timestamps or any other
+  field Planday sends. The answer is built field by field into a strict fixed output form (`outputSchema` and
+  `structuredContent`), the input is strict and has no employee filter, and employees are not read at all.
+
 ## 0.8.1
 
 - HR figures for fixed periods only: `turnover_by_group` takes one whole calendar month (`fromMonth` and `toMonth` the

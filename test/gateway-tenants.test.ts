@@ -187,6 +187,7 @@ const SAMPLE_INPUTS: Record<string, GatewayJsonObject> = {
   get_employee: { employeeId: 21 },
   list_shifts: { from: '2026-11-01', to: '2026-11-30', departmentId: 1 },
   shift_overview: { from: '2026-11-01', to: '2026-11-07' },
+  shift_summary: { from: '2026-11-01', to: '2026-11-07', departmentId: 1 },
   turnover_by_group: {},
   tenure_by_group: {},
   get_shift: { shiftId: 31 },
