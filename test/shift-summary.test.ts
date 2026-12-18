@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ajv } from 'ajv';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { plandayToolCatalog } from '../src/gateway.js';
+import { plandayToolCatalog, type GatewayJsonObject } from '../src/gateway.js';
 import { createServer } from '../src/server.js';
 import { findTool } from '../src/tools/planday.js';
 import { testClient, testGateway, texts } from './helpers.js';
@@ -330,7 +330,8 @@ describe('shift_summary', () => {
   it('refuses an employee filter or any other unknown field before anything is sent', async () => {
     const { options, fetchImpl } = planday({ ...NAMES, 'GET /scheduling/v1.0/shifts': pagedShifts(SHIFTS, 50) });
     const gw = testGateway(options);
-    for (const extra of [{ employeeId: EMPLOYEE_ID }, { employeeIds: [EMPLOYEE_ID] }, { search: FIRST_NAME }]) {
+    const extras: GatewayJsonObject[] = [{ employeeId: EMPLOYEE_ID }, { employeeIds: [EMPLOYEE_ID] }, { search: FIRST_NAME }];
+    for (const extra of extras) {
       const result = await gw.callTool('shift_summary', { from: '2026-11-20', to: '2026-11-22', ...extra });
       expect(result.isError, JSON.stringify(extra)).toBe(true);
       expect(result.structuredContent).toBeUndefined();
