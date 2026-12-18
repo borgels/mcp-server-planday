@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - New read tool `shift_summary` (`planday_shift_summary` on the MCP server): how the schedule is set up between two
   dates (at most 62 days), without anyone in it, for a role that may see the schedule but not who works when. Every
