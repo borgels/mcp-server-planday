@@ -13,6 +13,7 @@ The write tools run only with `PLANDAY_ENABLE_WRITES=true` (or `policy.enableWri
 | `planday_get_employee` | One employee, with the same work fields. |
 | `planday_list_shifts` | Shifts between two dates (at most 62 days), filtered by department, employee, group or status. No wages. |
 | `planday_shift_overview` | Who works when, between two dates (at most 62 days): every shift with the names of the employee (none for an open shift), department, employee group and position, start and end with the portal's UTC offset, hours and status, earliest first; totals over the whole period (shifts, open shifts, drafts, employees, hours) and per day. Has a fixed output form (`outputSchema`, see below). No wages, comments or contact details. |
+| `planday_shift_summary` | How the schedule is set up between two dates (at most 62 days), without anyone in it: every shift with date, start and end, hours, department, employee group, position, shift type, status and whether someone has it (`filled`), earliest first; totals over the whole period (shifts, open shifts, drafts, hours, open hours), per day and per department on each day. Never an employee, employee id or name, a comment or a shift id, and no employee filter; employees are not read. Has a fixed output form (see below). For a role that may see the schedule but not who works when. |
 | `planday_get_shift` | One shift. |
 | `planday_list_shift_types` | Shift types, without pay fields. |
 | `planday_list_positions` | Positions, without revenue fields. |
@@ -52,6 +53,15 @@ No tool publishes a schedule, changes or deletes a published shift, swaps shifts
 - `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `id`, `date`, `start` and `end` (ISO 8601 with offset, or null), `startTime` and `endTime` (local HH:MM), `hours` (decimal hours from start to end, breaks not subtracted), `employee`, `department`, `employeeGroup` and `position` (each `{ id, name }` or null; `employee` null means an open shift, a `name` null that it could not be read or that the employee is no longer active) and `status` (Planday's own code).
 
 A value Planday did not give is null, never left out. An answer that does not fit the form is not refused: the MCP server and the gateway pass it on as text only, without `structuredContent`, behind a note that the call succeeded. That result is marked `isError` for the protocol only (a client that has the form refuses a successful answer without `structuredContent`): a result whose first text is that note is a success.
+
+`planday_shift_summary` has a fixed output form too, the same as the overview without anyone in it:
+
+- `period`, `timeZone` and `complete` as above (no names of employees are read, so `complete` covers the shifts and the names of departments, employee groups, positions and shift types).
+- `totals`: `shifts`, `openShifts`, `hours`, `openHours` and `draftShifts`, over every shift read.
+- `days`: every date in the period with `shifts`, `openShifts`, `hours` and `openHours`, and `departments`: one line per department with shifts that day (`department` `{ id, name }`, null for shifts without one) with the same four counts.
+- `shifts`: at most `limit` (default 50, at most 200), earliest first, each with `date`, `start`, `end`, `startTime`, `endTime`, `hours`, `department`, `employeeGroup`, `position` and `shiftType` (each `{ id, name }` or null), `status` and `filled` (true when someone has the shift). No shift id.
+
+The answer is built field by field into this form, which is strict, so nothing else Planday sends on a shift (the employee id, the comment, breaks, timestamps or any undocumented field) can reach it. The input is strict too and has no employee filter.
 
 ### HR figures
 

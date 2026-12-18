@@ -56,7 +56,16 @@ import {
   runInCallScope,
   validatePolicyConfig,
 } from '../planday/policy.js';
-import { OVERVIEW_DEFAULT_LIMIT, OVERVIEW_MAX_LIMIT, shiftOverview, shiftOverviewOutputShape } from '../planday/overview.js';
+import {
+  OVERVIEW_DEFAULT_LIMIT,
+  OVERVIEW_MAX_LIMIT,
+  shiftOverview,
+  shiftOverviewOutputShape,
+  shiftSummary,
+  shiftSummaryOutputShape,
+  SUMMARY_DEFAULT_LIMIT,
+  SUMMARY_MAX_LIMIT,
+} from '../planday/overview.js';
 import {
   MIN_GROUP,
   PERIOD_CHOICES,
@@ -401,6 +410,39 @@ export const PLANDAY_TOOLS: ToolDefinition[] = [
     ],
     check: period,
     handler: async (client, input) => shiftOverview(client, input),
+  }),
+  defineTool({
+    name: 'planday_shift_summary',
+    title: 'Shift plan without people (Planday)',
+    description:
+      'How the schedule is set up between two dates (inclusive, at most 62 days), without anyone in it: every shift with date, start and end with the portal\'s UTC offset, hours, department, employee group, position, shift type, status and whether someone has it (filled), earliest first; with totals over the whole period (shifts, open shifts, drafts, hours, open hours), per day and per department on each day. Never who works: no employee, employee id or name, no comment, no shift id and no employee filter. For "how many shifts are there on Saturday, and how many are open?". No wages.',
+    inputShape: {
+      from: dateSchema.describe('First date, YYYY-MM-DD.'),
+      to: dateSchema.describe('Last date, YYYY-MM-DD.'),
+      departmentId: recordId('Only this department.').optional(),
+      employeeGroupId: recordId('Only this employee group.').optional(),
+      status: z.enum(SHIFT_STATUSES.slice(0, 8) as [string, ...string[]]).optional().describe('Only shifts with this status (Open: not taken).'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(SUMMARY_MAX_LIMIT)
+        .optional()
+        .describe(`Shifts listed, earliest first (default ${SUMMARY_DEFAULT_LIMIT}, at most ${SUMMARY_MAX_LIMIT}); the totals cover every shift.`),
+    },
+    outputShape: shiftSummaryOutputShape,
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: true,
+    summary: 'Shift plan without people.',
+    upstream: [
+      { access: 'read', method: 'GET', path: '/scheduling/v1.0/shifts' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/departments' },
+      { access: 'read', method: 'GET', path: '/hr/v1.0/employeegroups' },
+      { access: 'read', method: 'GET', path: '/scheduling/v1.0/positions' },
+      { access: 'read', method: 'GET', path: '/scheduling/v1.0/shifttypes' },
+    ],
+    check: period,
+    handler: async (client, input) => shiftSummary(client, input),
   }),
   defineTool({
     name: 'planday_turnover_by_group',

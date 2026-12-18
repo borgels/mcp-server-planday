@@ -381,3 +381,217 @@ export async function shiftOverview(client: UpstreamClient, input: ShiftOverview
     shifts: listed.slice(0, limit).map(entry => entry.shift),
   };
 }
+
+// ---------------------------------------------------------------------------
+// The shift plan without people (planday_shift_summary)
+
+/**
+ * How the schedule is set up, without anyone in it: every shift with its date, times, department, employee group,
+ * position, shift type and status, and whether someone has it, but never who. Totals over the whole period, per day
+ * and per department on each day. For a role that may see the schedule but not who works when.
+ *
+ * The answer is built field by field from a fixed list (the strict output form below is that list): the employee id,
+ * the comment, the shift id and every other field Planday sends are read only to the extent needed and never passed
+ * on. No employee names are read, and the input has no employee filter.
+ */
+
+/** Departments per day in the answer: every department name that can be read (500) and shifts without one. */
+const SUMMARY_MAX_DEPARTMENTS = 501;
+export const SUMMARY_DEFAULT_LIMIT = 50;
+export const SUMMARY_MAX_LIMIT = 200;
+
+const summaryShift = z.strictObject({
+  /** The date the shift belongs to in Planday, YYYY-MM-DD. */
+  date: isoDate.nullable(),
+  /** Start and end as ISO 8601 with the portal's UTC offset; null when Planday gave no time or no known time zone. */
+  start: isoInstant.nullable(),
+  end: isoInstant.nullable(),
+  /** Start and end as the local clock time in the portal, HH:MM. */
+  startTime: hhmm.nullable(),
+  endTime: hhmm.nullable(),
+  /** Decimal hours from start to end, breaks not subtracted; null without both times. */
+  hours: hours.nullable(),
+  department: named.nullable(),
+  employeeGroup: named.nullable(),
+  position: named.nullable(),
+  shiftType: named.nullable(),
+  /** Planday's own status code. */
+  status: z.enum(SHIFT_STATUSES).nullable(),
+  /** True when someone has the shift, false for an open shift. Never who. */
+  filled: z.boolean(),
+});
+
+const summaryCount = {
+  shifts: z.number().int().min(0),
+  /** Shifts with nobody assigned. */
+  openShifts: z.number().int().min(0),
+  hours,
+  openHours: hours,
+};
+
+const summaryDepartmentDay = z.strictObject({
+  /** null for shifts without a department. */
+  department: named.nullable(),
+  ...summaryCount,
+});
+
+const summaryDay = z.strictObject({
+  date: isoDate,
+  ...summaryCount,
+  /** The departments with shifts on the day; a department without shifts that day is left out. */
+  departments: z.array(summaryDepartmentDay).max(SUMMARY_MAX_DEPARTMENTS),
+});
+
+export const shiftSummaryOutputShape = {
+  /** The dates asked for, both included. */
+  period: z.strictObject({ from: isoDate, to: isoDate }),
+  /** The portal's time zone (IANA name) as Planday gives it on the shifts; null when none or not a known zone. */
+  timeZone: z.string().nullable(),
+  /** False when not every shift or name could be read: a page failed, or the most pages were read. */
+  complete: z.boolean(),
+  /** Over every shift read in the period, not only those listed. */
+  totals: z.strictObject({
+    ...summaryCount,
+    /** Shifts that are still drafts (not published). */
+    draftShifts: z.number().int().min(0),
+  }),
+  /** Every date in the period, in order, also those without shifts. A shift Planday dates outside the period is in the totals only. */
+  days: z.array(summaryDay).max(62),
+  /** The shifts, earliest first, at most `limit`; totals.shifts minus their number is how many more there are. */
+  shifts: z.array(summaryShift).max(SUMMARY_MAX_LIMIT),
+};
+
+export type ShiftSummary = z.infer<z.ZodObject<typeof shiftSummaryOutputShape>>;
+type SummaryShift = z.infer<typeof summaryShift>;
+
+export interface ShiftSummaryInput {
+  from: string;
+  to: string;
+  departmentId?: number;
+  employeeGroupId?: number;
+  status?: string;
+  limit?: number;
+}
+
+interface Count {
+  shifts: number;
+  openShifts: number;
+  minutes: number;
+  openMinutes: number;
+}
+
+const emptyCount = (): Count => ({ shifts: 0, openShifts: 0, minutes: 0, openMinutes: 0 });
+
+function addTo(count: Count, minutes: number | undefined, open: boolean): void {
+  count.shifts += 1;
+  count.minutes += minutes ?? 0;
+  if (open) {
+    count.openShifts += 1;
+    count.openMinutes += minutes ?? 0;
+  }
+}
+
+const countOut = (count: Count) => ({
+  shifts: count.shifts,
+  openShifts: count.openShifts,
+  hours: asHours(count.minutes),
+  openHours: asHours(count.openMinutes),
+});
+
+export async function shiftSummary(client: UpstreamClient, input: ShiftSummaryInput): Promise<ShiftSummary> {
+  // No employee filter: the input schema has none, and none is sent.
+  const query: Record<string, QueryValue> = {
+    from: input.from,
+    to: input.to,
+    departmentId: input.departmentId,
+    employeeGroupId: input.employeeGroupId,
+    shiftStatus: input.status,
+  };
+  const read = await readAllPages(client, '/scheduling/v1.0/shifts', query, shiftSchema, SHIFT_PAGE, MAX_SHIFT_PAGES);
+  const seen = new Set<number>();
+  const rows = read.rows.filter(row => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+  const shiftsComplete = read.complete && rows.length === read.rows.length;
+
+  // Only the names of departments, employee groups, positions and shift types; never of employees.
+  const none: Names = { byId: new Map(), complete: true };
+  const ids = (field: 'departmentId' | 'employeeGroupId' | 'positionId' | 'shiftTypeId') =>
+    new Set(rows.map(row => row[field]).filter((id): id is number => typeof id === 'number'));
+  const names = (path: string, wanted: Set<number>) =>
+    wanted.size === 0 ? Promise.resolve(none) : readNames(client, path, namedRow, plainName, MAX_NAME_PAGES, wanted);
+  const [departments, groups, positions, shiftTypes] = await Promise.all([
+    names('/hr/v1.0/departments', ids('departmentId')),
+    names('/hr/v1.0/employeegroups', ids('employeeGroupId')),
+    names('/scheduling/v1.0/positions', ids('positionId')),
+    names('/scheduling/v1.0/shifttypes', ids('shiftTypeId')),
+  ]);
+
+  const zones = rows.map(row => knownTimeZone(row.timeZone)).filter((zone): zone is string => zone !== undefined);
+  const timeZone = zones[0] ?? null;
+
+  const days = new Map(
+    datesFrom(input.from, input.to).map(date => [date, { count: emptyCount(), departments: new Map<number | null, Count>() }]),
+  );
+  const totals = emptyCount();
+  let draftShifts = 0;
+  const listed: Array<{ sort: string; shift: SummaryShift }> = [];
+
+  for (const row of rows) {
+    const zone = knownTimeZone(row.timeZone);
+    const given = typeof row.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.date) ? row.date.slice(0, 10) : undefined;
+    const { start, end } = shiftTimes(row, given, zone);
+    const minutes = shiftMinutes(start, end);
+    // Read only to tell an open shift from a taken one; the id itself goes nowhere.
+    const open = typeof row.employeeId !== 'number';
+    const date = given ?? start?.local.date ?? null;
+    const departmentId = typeof row.departmentId === 'number' ? row.departmentId : null;
+
+    addTo(totals, minutes, open);
+    if (isDraft(row)) draftShifts += 1;
+    const day = date ? days.get(date) : undefined;
+    if (day) {
+      addTo(day.count, minutes, open);
+      const department = day.departments.get(departmentId) ?? emptyCount();
+      day.departments.set(departmentId, department);
+      addTo(department, minutes, open);
+    }
+
+    const startTime = start?.local.time ?? (typeof row.startTime === 'string' ? row.startTime.slice(0, 5) : null);
+    const endTime = end?.local.time ?? (typeof row.endTime === 'string' ? row.endTime.slice(0, 5) : null);
+    listed.push({
+      sort: `${start?.instant !== undefined ? new Date(start.instant).toISOString() : `${date ?? '9999-12-31'}T${startTime ?? '99:99'}`}|${String(row.id).padStart(20, '0')}`,
+      shift: {
+        date,
+        start: start?.iso ?? null,
+        end: end?.iso ?? null,
+        startTime,
+        endTime,
+        hours: minutes === undefined ? null : asHours(minutes),
+        department: namedOf(departmentId, departments),
+        employeeGroup: namedOf(row.employeeGroupId, groups),
+        position: namedOf(row.positionId, positions),
+        shiftType: namedOf(row.shiftTypeId, shiftTypes),
+        status: row.status ?? null,
+        filled: !open,
+      },
+    });
+  }
+
+  listed.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+  const limit = input.limit ?? SUMMARY_DEFAULT_LIMIT;
+  // Departments in id order, shifts without a department last.
+  const byId = (a: number | null, b: number | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : a - b);
+  return {
+    period: { from: input.from, to: input.to },
+    timeZone,
+    complete: shiftsComplete && departments.complete && groups.complete && positions.complete && shiftTypes.complete,
+    totals: { ...countOut(totals), draftShifts },
+    days: [...days.entries()].map(([date, day]) => ({
+      date,
+      ...countOut(day.count),
+      departments: [...day.departments.entries()]
+        .sort(([a], [b]) => byId(a, b))
+        .map(([id, count]) => ({ department: namedOf(id, departments), ...countOut(count) })),
+    })),
+    shifts: listed.slice(0, limit).map(entry => entry.shift),
+  };
+}
